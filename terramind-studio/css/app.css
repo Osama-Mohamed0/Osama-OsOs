@@ -274,4 +274,4 @@ input[type=color]{padding:0;height:30px}
 .app.no-axes .gizmo{display:none}
 .help-doc h3{margin:6px 0 2px;font-family:var(--f-cond);font-size:14px;color:var(--em-ink)} .help-doc p,.help-doc li{color:var(--fg-2);line-height:1.6}
 .live{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;padding:8px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel-2);position:sticky;top:-16px;z-index:2}
-.live .kpi-v{font-size:15px} .live .ok{color:var(--em-ink)} .live .warn{color:var(--warn)} .live .crit{color:var(--crit)}
+.live .kpi-s,.blast-kpi .kpi-s{white-space:normal;overflow:visible} .live .kpi-v{font-size:15px} .live .ok{color:var(--em-ink)} .live .warn{color:var(--warn)} .live .crit{color:var(--crit)}

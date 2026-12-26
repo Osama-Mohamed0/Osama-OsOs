@@ -129,7 +129,7 @@ The browser edition needs no installation or server. On Windows, double-click `i
 | Pit design | Pit Design → Pit design from toe | Bench expansion from a closed toe string: batter, berm, ramp (width, gradient, direction), daylighting to topography, design surface, volume, reserve, bench report. Optional KPI source. |
 | Dump design | Pit Design → Dump design | Lifts stepping in from a base string at the angle of repose, capacity. |
 | Solids | Geology & Solids | Triangulate between section strings, voxel Booleans (∩, ∪, −), solid report with block-model tonnes and grade. |
-| Drill & blast | Drill & Blast | Square/staggered patterns in a polygon, hole dip and azimuth, sub-drill, stemming, charge, powder factor, delays, CSV export. |
+| Drill & blast | Drill & Blast | Square/staggered patterns in a polygon, hole dip and azimuth, sub-drill, stemming, powder factor, delays, free-face side. Charge in any 8 ms window (with optional detonator scatter), burden relief, per-hole loading edits, CSV import/export. |
 | Plots | Surfaces & Plots → Plan / section plots (F7) | Plan or section sheets (A3) with grid, title block, scale bar and legend. Digitise on section. SVG/PNG/PDF export. |
 | Report | AI & Reports → Executive report | Summary, QA/QC, resource by class, grade-tonnage, pit-by-pit, schedule, sensitivity, recommendations. Print/PDF, HTML or Markdown. |
 

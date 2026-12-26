@@ -1,30 +1,120 @@
-/* TerraMind Studio — drill & blast: pattern layout inside a polygon, charging, powder factor, tie-up sequence. */
+/* TerraMind Studio — drill & blast: pattern layout inside a polygon, per-hole charging, tie-up sequence, charge per 8 ms window, burden relief.
+   Blast record (TM.P.blast), contract version 1 — every later module (safety engine, simulation, video) reads this and nothing else:
+     { v, kind: 'bench'|'ring'|'face', params, polygon, holes: [...], summary: {...} }
+   Hole: { id, row, col, x, y, z (collar), ex, ey, ez (toe), length m, diameter mm, explosive, stemming m (null = not a single column), charge kg, delay ms } */
 (function (TM) {
   'use strict';
-  const B = TM.Blast = {};
+  const B = TM.Blast = {}, L = (e, a) => TM.L ? TM.L(e, a) : e;
+  B.VERSION = 1;
+  B.WINDOW_MS = 8; // charges firing within any 8 ms count as one (30 CFR 816.67)
   B.EXPLOSIVES = { ANFO: 0.82, Emulsion: 1.20, 'Heavy ANFO 50/50': 1.10, 'Packaged emulsion': 1.15 };
+  const numOr = (v, d) => v == null || v === '' || !isFinite(+v) ? d : +v;
+  B.kgPerMetre = (diameter, explosive, fallback) => Math.PI * Math.pow(diameter / 2000, 2) * (B.EXPLOSIVES[explosive] || fallback || 0.82) * 1000;
+
   // opts: {poly:[[x,y,z]], burden, spacing, pattern:'square'|'staggered', azimuth (row direction, deg), dip (deg from horizontal, 90 = vertical),
-  //        benchH, subdrill, stemming, diameter (mm), explosive, density (rock t/m3), delayRow (ms), delayHole (ms)}
+  //        faceSide:'right'|'left' (free face, looking along the row azimuth; row 1 is next to it), benchH, subdrill, stemming, diameter (mm),
+  //        explosive, density (rock t/m3), delayRow (ms), delayHole (ms), scatterPct (detonator scatter, 1 sigma as % of the delay)}
   B.pattern = function (o) {
+    for (const [k, n] of [['burden', L('Burden', 'البردن')], ['spacing', L('Spacing', 'التباعد')], ['benchH', L('Bench height', 'ارتفاع المصطبة')], ['diameter', L('Diameter', 'القطر')]]) if (!(+o[k] > 0)) throw new Error(n + L(' must be greater than zero.', ' يجب أن يكون أكبر من صفر.'));
+    const dipDeg = numOr(o.dip, 90); if (!(dipDeg > 0 && dipDeg <= 90)) throw new Error(L('Hole dip must be above 0° and at most 90°.', 'ميل الثقب يجب أن يكون أكبر من 0° ولا يزيد عن 90°.'));
+    const subdrill = numOr(o.subdrill, 0), stemming = numOr(o.stemming, 0), dRow = numOr(o.delayRow, 67), dHole = numOr(o.delayHole, 17);
+    if (stemming < 0 || dRow < 0 || dHole < 0) throw new Error(L('Stemming and delays cannot be negative.', 'الحشو والتأخيرات لا تكون سالبة.'));
     const poly = o.poly, zc = o.rl != null ? o.rl : poly.reduce((a, p) => a + p[2], 0) / poly.length;
-    const az = (o.azimuth || 0) * TM.D2R, ux = Math.sin(az), uy = Math.cos(az), vx = uy, vy = -ux; // u = along row (spacing), v = across rows (burden)
+    const az = (o.azimuth || 0) * TM.D2R, ux = Math.sin(az), uy = Math.cos(az), vx = uy, vy = -ux; // u = along row (spacing), v = across rows (burden), +v = right of the row azimuth
     const c = TM.Str.centroid(poly); let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity;
     for (const p of poly) { const du = (p[0] - c[0]) * ux + (p[1] - c[1]) * uy, dv = (p[0] - c[0]) * vx + (p[1] - c[1]) * vy; umin = Math.min(umin, du); umax = Math.max(umax, du); vmin = Math.min(vmin, dv); vmax = Math.max(vmax, dv); }
-    const holes = []; let row = 0;
-    const dip = (o.dip == null ? 90 : o.dip) * TM.D2R, len = (o.benchH + o.subdrill) / Math.sin(dip); const dirH = Math.cos(dip); // horizontal component along burden direction (toward the free face, -v)
-    for (let v = vmax - o.burden / 2; v >= vmin; v -= o.burden, row++) {
-      const shift = o.pattern === 'staggered' && row % 2 ? o.spacing / 2 : 0; let col = 0;
-      for (let u = umin + o.spacing / 2 + shift; u <= umax; u += o.spacing) {
+    const holes = []; let row = 0, line = 0; const side = o.faceSide === 'left' ? -1 : 1;
+    const dip = dipDeg * TM.D2R, len = (+o.benchH + subdrill) / Math.sin(dip), dirH = Math.cos(dip) * side; // inclined holes lean out toward the free face
+    for (let w = o.burden / 2; w <= vmax - vmin; w += +o.burden, line++) {
+      const v = side > 0 ? vmax - w : vmin + w, shift = o.pattern === 'staggered' && line % 2 ? o.spacing / 2 : 0; let col = 0;
+      for (let u = umin + o.spacing / 2 + shift; u <= umax; u += +o.spacing) {
         const x = c[0] + u * ux + v * vx, y = c[1] + u * uy + v * vy; if (!TM.Surf.pointInPoly(x, y, poly)) continue;
-        const z = o.collarOnTopo ? (TM.topoZ(x, y) || zc) : zc; const ex = x - vx * len * dirH, ey = y - vy * len * dirH, ez = z - len * Math.sin(dip);
-        holes.push({ id: `R${String(row + 1).padStart(2, '0')}H${String(++col).padStart(2, '0')}`, row: row + 1, col, x, y, z, ex, ey, ez, length: len });
+        const z = o.collarOnTopo ? (TM.topoZ(x, y) || zc) : zc; if (!col) row++;
+        holes.push({ id: `R${String(row).padStart(2, '0')}H${String(++col).padStart(2, '0')}`, row, col, x, y, z, ex: x + vx * len * dirH, ey: y + vy * len * dirH, ez: z - len * Math.sin(dip), length: len });
       }
     }
-    const r = (o.diameter / 1000) / 2, dens = B.EXPLOSIVES[o.explosive] || o.explDensity || 0.82; const chargeLen = Math.max(0, holes.length ? holes[0].length - o.stemming : 0); const kgHole = Math.PI * r * r * chargeLen * dens * 1000;
-    const volHole = o.burden * o.spacing * o.benchH, tHole = volHole * (o.density || TM.P.settings.density);
-    holes.forEach(h => { h.charge = kgHole; h.delay = (h.row - 1) * (o.delayRow || 67) + (h.col - 1) * (o.delayHole || 17); });
-    const area = TM.Str.area(poly), volume = area * o.benchH, tonnes = volume * (o.density || TM.P.settings.density), kg = kgHole * holes.length;
-    return { holes, summary: { holes: holes.length, rows: row, drill_m: holes.reduce((a, h) => a + h.length, 0), charge_kg_per_hole: kgHole, explosive_kg: kg, volume_bcm: volume, tonnes, powder_factor_kg_t: tonnes ? kg / tonnes : 0, powder_factor_kg_m3: volume ? kg / volume : 0, yield_t_per_m: holes.length ? tonnes / holes.reduce((a, h) => a + h.length, 0) : 0, t_per_hole: tHole, max_kg_per_delay: B.maxPerDelay(holes) } };
+    const kgm = B.kgPerMetre(o.diameter, o.explosive, o.explDensity);
+    holes.forEach(h => { h.diameter = +o.diameter; h.explosive = o.explosive || 'ANFO'; h.stemming = Math.min(stemming, h.length); h.charge = Math.max(0, h.length - stemming) * kgm; h.delay = (h.row - 1) * dRow + (h.col - 1) * dHole; });
+    const volume = TM.Str.area(poly) * o.benchH, dens = o.density || TM.P.settings.density;
+    const rec = { v: B.VERSION, kind: 'bench', params: Object.assign({}, o, { poly: undefined }), holes, summary: { rows: row, volume_bcm: volume, tonnes: volume * dens, t_per_hole: o.burden * o.spacing * o.benchH * dens } };
+    B.recompute(rec); return { holes, summary: rec.summary };
   };
-  B.maxPerDelay = holes => { const m = new Map(); holes.forEach(h => m.set(h.delay, (m.get(h.delay) || 0) + h.charge)); let mx = 0; m.forEach(v => mx = Math.max(mx, v)); return mx; };
+
+  // ---------------------------------------------------------------- charge per delay window
+  // Largest charge firing inside any window [t, t + win): two charges exactly `win` apart do not share a window.
+  B.window = function (holes, win = B.WINDOW_MS) {
+    const s = holes.filter(h => h.charge > 0).sort((a, b) => a.delay - b.delay); let i = 0, kg = 0; const best = { kg: 0, holes: 0, t0: 0, ids: [] }; let lo = 0, hi = -1;
+    for (let j = 0; j < s.length; j++) { kg += s[j].charge; while (i < j && s[j].delay - s[i].delay >= win - 1e-6) kg -= s[i++].charge; if (kg > best.kg + 1e-9) { best.kg = kg; best.t0 = s[i].delay; lo = i; hi = j; } }
+    best.holes = hi - lo + 1; best.ids = s.slice(lo, hi + 1).map(h => h.id); return best;
+  };
+  B.maxPerDelay = (holes, win) => B.window(holes, win).kg;
+  // Same window with detonator scatter: Monte Carlo on normally distributed firing times (sigma = pct % of the nominal delay). Seeded, so repeatable.
+  B.windowScatter = function (holes, pct, n) {
+    const s = holes.filter(h => h.charge > 0); if (!(pct > 0) || !s.length) return null; n = n || (s.length > 600 ? 100 : 300);
+    const rnd = TM.rng(8016), gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()), out = [];
+    for (let k = 0; k < n; k++) out.push(B.window(s.map(h => ({ charge: h.charge, delay: h.delay * (1 + gauss() * pct / 100) }))).kg);
+    out.sort((a, b) => a - b); return { mean: out.reduce((a, v) => a + v, 0) / n, p95: out[Math.min(n - 1, Math.ceil(0.95 * n) - 1)], runs: n };
+  };
+
+  // ---------------------------------------------------------------- burden relief (ms per metre of burden)
+  // For each hole behind the first row: time since the last of its nearest neighbours in the row ahead fired, divided by the burden.
+  // null = first row, no charge, or no row directly ahead. <= 0 means the hole fires before its burden is free to move.
+  B.relief = function (rec) {
+    const p = rec.params || {}, burden = +(rec.kind === 'ring' ? p.ringBurden : p.burden); rec.holes.forEach(h => { h.relief = null; }); if (rec.kind === 'face' || !(burden > 0)) return null;
+    const rows = new Map(); rec.holes.forEach(h => { if (h.charge > 0) (rows.get(h.row) || rows.set(h.row, []).get(h.row)).push(h); });
+    const keys = [...rows.keys()].sort((a, b) => a - b), reach = 2 * Math.max(burden, +p.spacing || 0); const vals = [];
+    for (let k = 1; k < keys.length; k++) for (const h of rows.get(keys[k])) {
+      let dm = Infinity; const front = rows.get(keys[k - 1]).map(f => { const d = Math.hypot(f.x - h.x, f.y - h.y, f.z - h.z); dm = Math.min(dm, d); return [d, f.delay]; }); if (dm > reach) continue;
+      h.relief = (h.delay - Math.max(...front.filter(f => f[0] <= dm * 1.05).map(f => f[1]))) / burden; vals.push(h.relief);
+    }
+    return vals.length ? { min: vals.reduce((a, v) => Math.min(a, v), Infinity), max: vals.reduce((a, v) => Math.max(a, v), -Infinity), early: vals.filter(v => v <= 0).length, short: vals.filter(v => v > 0 && v < 3).length } : null;
+  };
+
+  // ---------------------------------------------------------------- record: totals, upgrade of old projects, per-hole edits
+  B.recompute = function (rec) {
+    const s = rec.summary, hs = rec.holes, loaded = hs.filter(h => h.charge > 0); s.holes = hs.length;
+    if (rec.kind !== 'face') s.drill_m = hs.reduce((a, h) => a + h.length, 0);
+    s.explosive_kg = hs.reduce((a, h) => a + h.charge, 0); s.charge_kg_per_hole = loaded.length ? s.explosive_kg / loaded.length : 0;
+    s.powder_factor_kg_t = s.tonnes ? s.explosive_kg / s.tonnes : 0; s.powder_factor_kg_m3 = s.volume_bcm ? s.explosive_kg / s.volume_bcm : 0; s.yield_t_per_m = s.drill_m ? s.tonnes / s.drill_m : 0;
+    const w = B.window(hs), sc = B.windowScatter(hs, +(rec.params || {}).scatterPct); s.max_kg_per_delay = w.kg; s.mic = { window_ms: B.WINDOW_MS, kg: w.kg, holes: w.holes, t0_ms: w.t0, ids: w.ids, p95_kg: sc ? sc.p95 : null };
+    s.relief = B.relief(rec); return rec;
+  };
+  // Bring a blast from any earlier version to the current contract. Returns {before, after} when the 8 ms charge changed.
+  B.upgrade = function (rec) {
+    if (!rec || !rec.holes || !rec.summary || rec.v >= B.VERSION) return null; const p = rec.params || {}, before = rec.summary.max_kg_per_delay || 0;
+    rec.kind = rec.kind || 'bench'; rec.params = p;
+    rec.holes.forEach(h => { if (h.diameter == null) h.diameter = +(h.dia || p.diameter) || null; if (h.explosive == null) h.explosive = p.explosive || 'ANFO'; if (h.stemming === undefined) h.stemming = rec.kind === 'face' ? null : h.uncharged != null ? h.uncharged : numOr(p.stemming, null); });
+    rec.v = B.VERSION; B.recompute(rec); const after = rec.summary.max_kg_per_delay; return Math.abs(after - before) > 0.5 ? { before, after } : null;
+  };
+  // "R02" = whole row, "R01H03" = one hole, comma separated; empty = all
+  B.select = function (rec, text) {
+    const t = String(text || '').toUpperCase().split(/[,،;\s]+/).filter(Boolean); if (!t.length) return rec.holes.slice();
+    const row = h => String(h.id).toUpperCase().replace(/-?H?\d+$/, ''); return rec.holes.filter(h => t.some(k => String(h.id).toUpperCase() === k || row(h) === k));
+  };
+  // patch: {explosive, stemming | charge, delay, shift}. Charge and stemming stay consistent on a single column; decked rounds take a charge only.
+  B.editHole = function (h, patch, kind) {
+    const q = Object.assign({}, h), has = k => patch[k] != null && patch[k] !== ''; const num = k => { const v = +patch[k]; if (!isFinite(v)) throw new Error(`${h.id}: ${k} = "${patch[k]}" ` + L('is not a number.', 'ليس رقماً.')); return v; };
+    if (has('stemming') && has('charge')) throw new Error(`${h.id}: ` + L('give stemming or charge, not both.', 'أدخل الحشو أو الشحنة، لا الاثنين.'));
+    if (has('explosive')) { const n = Object.keys(B.EXPLOSIVES).find(k => k.toLowerCase() === String(patch.explosive).trim().toLowerCase()); if (!n) throw new Error(`${h.id}: ` + L('unknown explosive ', 'متفجر غير معروف ') + patch.explosive); if (n !== q.explosive) { if (q.stemming == null) q.charge *= B.EXPLOSIVES[n] / (B.EXPLOSIVES[q.explosive] || B.EXPLOSIVES[n]); q.explosive = n; } }
+    const column = kind !== 'face' && q.diameter > 0 && q.stemming != null, kgm = column ? B.kgPerMetre(q.diameter, q.explosive) : 0;
+    if (has('stemming')) { if (!column) throw new Error(`${h.id}: ` + L('stemming cannot be edited on this round; edit the charge.', 'لا يمكن تعديل الحشو في هذه الجولة، عدّل الشحنة.')); q.stemming = num('stemming'); if (q.stemming < 0 || q.stemming > q.length) throw new Error(`${h.id}: ` + L('stemming must be between 0 and the hole length.', 'الحشو يجب أن يكون بين صفر وطول الثقب.')); }
+    if (column && (has('stemming') || has('explosive'))) q.charge = (q.length - q.stemming) * kgm;
+    if (has('charge')) { q.charge = num('charge'); if (q.charge < 0) throw new Error(`${h.id}: ` + L('charge cannot be negative.', 'الشحنة لا تكون سالبة.')); if (column) { const st = q.length - q.charge / kgm; if (st < -0.005) throw new Error(`${h.id}: ` + L(`the hole holds at most ${(q.length * kgm).toFixed(1)} kg.`, `أقصى سعة للثقب ${(q.length * kgm).toFixed(1)} كغ.`)); q.stemming = Math.max(0, st); } }
+    if (has('delay')) q.delay = num('delay'); if (has('shift')) q.delay += num('shift'); if (q.delay < 0) throw new Error(`${h.id}: ` + L('delay cannot be negative.', 'التأخير لا يكون سالباً.'));
+    if (q.uncharged != null && q.stemming != null) q.uncharged = q.stemming; return q;
+  };
+  // edits: [[holeId, patch], …] — all or nothing: a bad row changes no hole
+  B.apply = function (rec, edits) {
+    const at = new Map(rec.holes.map((h, i) => [String(h.id).toUpperCase(), i])), next = rec.holes.slice();
+    for (const [id, patch] of edits) { const i = at.get(String(id).trim().toUpperCase()); if (i == null) throw new Error(L('Hole not in this blast: ', 'ثقب غير موجود في هذا التفجير: ') + id); next[i] = B.editHole(next[i], patch, rec.kind); }
+    rec.holes = next; rec.edited = true; B.recompute(rec); return edits.length;
+  };
+  B.CSV_HEADER = ['hole', 'row', 'collar_e', 'collar_n', 'collar_rl', 'toe_e', 'toe_n', 'toe_rl', 'length_m', 'charge_kg', 'delay_ms', 'stemming_m', 'diameter_mm', 'explosive', 'relief_ms_m'];
+  B.csvRows = rec => rec.holes.map(h => [h.id, h.row, ...[h.x, h.y, h.z, h.ex, h.ey, h.ez].map(v => +v.toFixed(3)), +h.length.toFixed(2), +h.charge.toFixed(1), h.delay, h.stemming == null ? '' : +h.stemming.toFixed(2), h.diameter == null ? '' : h.diameter, h.explosive || '', h.relief == null ? '' : +h.relief.toFixed(1)]);
+  // Table with a "hole" column plus any of charge_kg / stemming_m / delay_ms / explosive. When both charge and stemming are given the charge (what was loaded) wins.
+  B.editsFromTable = function (header, rows) {
+    const H = header.map(h => String(h).trim().toLowerCase()), col = (...n) => H.findIndex(h => n.includes(h)); const c = { id: col('hole', 'id', 'hole_id', 'الثقب'), charge: col('charge_kg', 'charge', 'kg'), stemming: col('stemming_m', 'stemming'), delay: col('delay_ms', 'delay', 'ms'), explosive: col('explosive') };
+    if (c.id < 0 || (c.charge < 0 && c.stemming < 0 && c.delay < 0 && c.explosive < 0)) throw new Error(L('The table needs a "hole" column and at least one of: charge_kg, stemming_m, delay_ms, explosive.', 'يحتاج الجدول عمود hole وواحداً على الأقل من: charge_kg أو stemming_m أو delay_ms أو explosive.'));
+    return rows.filter(r => r[c.id] != null && String(r[c.id]).trim() !== '').map(r => { const p = {}; for (const k of ['charge', 'stemming', 'delay', 'explosive']) if (c[k] >= 0 && r[c[k]] != null && String(r[c[k]]).trim() !== '') p[k] = r[c[k]]; if (p.charge != null) delete p.stemming; return [r[c.id], p]; });
+  };
 })(typeof window !== 'undefined' ? window.TM : globalThis.TM);
