@@ -474,7 +474,8 @@ else:
         if not fr_range: sys.exit(0)
     fr_range = arg('--frames')
     if fr_range: a, b = map(int, str(fr_range).split(':')); SC.frame_start, SC.frame_end = a, b
-    if arg('--scale'): SC.render.resolution_percentage = int(arg('--scale'))   # quick drafts, e.g. --scale 50
+    if arg('--scale'):                                                    # quick drafts, e.g. --scale 50 (H.264 needs even sizes)
+        k = float(arg('--scale')) / 100; SC.render.resolution_x = int(SC.render.resolution_x * k / 2) * 2; SC.render.resolution_y = int(SC.render.resolution_y * k / 2) * 2
     clean = os.path.join(OUT, f'{name}_3D.mp4'); set_video(SC, clean)
     log('rendering 3D', SC.frame_start, '→', SC.frame_end, ENGINE, RES, QUALITY); t = time.time()
     def on_frame(scene, *_): log(f'TMPROGRESS {scene.frame_current}/{SC.frame_end} 3D')

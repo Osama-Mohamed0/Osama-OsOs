@@ -132,6 +132,7 @@ The browser edition needs no installation or server. On Windows, double-click `i
 | Drill & blast | Drill & Blast | Square/staggered patterns in a polygon, hole dip and azimuth, sub-drill, stemming, powder factor, delays, free-face side. Charge in any 8 ms window (with optional detonator scatter), burden relief, per-hole loading edits, CSV import/export. |
 | Blast safety | Drill & Blast → Safety check | Vibration, airblast and flyrock at every protected point with a 95 % range, clearance zones over the terrain, stop / review / go card with sources, PDF. |
 | Blast simulation | Drill & Blast | Fragment-size curve with measured accuracy, hole-by-hole 3D playback with a volume-conserving muckpile, comparison of up to seven designs. |
+| Blast video | Drill & Blast → Blast video | Arabic / English video from the simulation result (Blender 4.2+): firing order, clearance zones, slow motion with a clock, real speed, muckpile, decision, and a last card with the calibration state of every model. |
 | Plots | Surfaces & Plots → Plan / section plots (F7) | Plan or section sheets (A3) with grid, title block, scale bar and legend. Digitise on section. SVG/PNG/PDF export. |
 | Report | AI & Reports → Executive report | Summary, QA/QC, resource by class, grade-tonnage, pit-by-pit, schedule, sensitivity, recommendations. Print/PDF, HTML or Markdown. |
 
@@ -162,6 +163,9 @@ js/57a-blast-models.js  every blast equation, constant and limit with its source
 js/57b-blast-safety.js  vibration, airblast, flyrock over terrain, clearance zones, decision card
 js/57c-blast-frag.js  Kuz-Ram / Swebrec fragmentation and its measured error on published blasts
 js/57d-blast-sim.js   rock movement and volume-conserving muckpile
+js/87a-blast-video.js  blast video: result file, titles and cards, Blender package
+js/87b-blast-video-py.js  generated from blender/build_blast.py by tools/embed-blender.js
+blender/build_blast.py  draws the result file as a video; --verify checks it against the file
 js/91-blast-ui.js     blast dialogs, 3D playback, design comparison
 js/58-underground.js  stope optimiser, tunnels & spiral decline, ring and face-round blasting, OP→UG transition
 js/60-viewport.js     three.js scene, section clipping, picking, sketching

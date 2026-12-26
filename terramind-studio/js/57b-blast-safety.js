@@ -8,6 +8,9 @@
   S.site = function (P = TM.P) { const d = S.defaults(), s = P.blastSite || {}; const o = Object.assign({}, d, s); for (const k of ['ppv', 'fly', 'air', 'frag', 'move']) o[k] = Object.assign({}, d[k], s[k]); o.points = s.points || []; P.blastSite = o; return o; };
 
   // geometry shared by every module: face normal, floor, terrain
+  // Front-row burden of the design, and how far the rock broken by each hole lies in front of it (its prism is centred there)
+  S.frontOffset = rec => { const v = +(rec.params || {}).frontOffset; return v > 0 ? v : null; };
+  S.prismShift = rec => { const v = S.frontOffset(rec); return v == null ? 0 : v - rec.params.burden / 2; };
   S.frame = function (rec) {
     const p = rec.params || {}, a = (+p.azimuth || 0) * Math.PI / 180, side = p.faceSide === 'left' ? -1 : 1, hs = rec.holes; let x = 0, y = 0, z = 0; hs.forEach(h => { x += h.x; y += h.y; z += h.z; }); const n = hs.length || 1;
     return { c: [x / n, y / n, z / n], u: [Math.sin(a), Math.cos(a)], n: [Math.cos(a) * side, -Math.sin(a) * side], H: +p.benchH || 0 };
@@ -20,6 +23,12 @@
     const front = hs.filter(h => h.row === 1).map(h => TM.topoZ(h.x + F.n[0] * (+rec.params.burden + F.H), h.y + F.n[1] * (+rec.params.burden + F.H))).filter(isFinite).sort((a, b) => a - b); const zf = front[front.length >> 1];
     if (!(zf < F.c[2] - F.H * 0.5)) return flat('the surveyed surface shows no free face in front of the first row', 'السطح المساحي لا يُظهر وجهاً حراً أمام الصف الأول');
     return { used: true, floor, z: (X, Y) => { const z = TM.topoZ(X, Y); return isFinite(z) ? z : floor; }, why: L('surveyed surface', 'السطح المساحي') };
+  };
+
+  // Front-row burden read from the survey: distance from each first-row hole to the crest (ground 1 m below the collar) along the face normal
+  S.frontBurden = function (rec, T) {
+    if (!T.used) return null; const F = S.frame(rec), lim = F.H * 2 + rec.params.burden * 4, d = []; for (const h of rec.holes) { if (h.row !== 1) continue; let q = 0; while (q < lim && T.z(h.x + F.n[0] * q, h.y + F.n[1] * q) > h.z - 1) q += 0.25; if (q < lim) d.push(q); }
+    if (!d.length) return null; d.sort((a, b) => a - b); return { min: d[0], median: d[d.length >> 1], max: d[d.length - 1] };
   };
 
   // ---------------------------------------------------------------- vibration: worst 8 ms window for this point (its own charge and its own nearest hole)
@@ -45,7 +54,7 @@
     for (const h of rec.holes) {
       if (!(h.charge > 0)) continue; const col = h.length - (h.stemming || 0), m = col >= 1 ? h.charge / col : h.charge; // columns under 1 m: the mass itself (Richards & Moore)
       if (!(h.stemming > 0.1)) { open++; continue; }
-      const face = h.row === 1 || h.relief == null, fb = +fly.faceBurden > 0 && h.row === 1 ? +fly.faceBurden : +p.burden;
+      const face = h.row === 1 || h.relief == null, fb = +fly.faceBurden > 0 && h.row === 1 ? +fly.faceBurden : h.row === 1 && S.frontOffset(rec) ? Math.min(+p.burden, S.frontOffset(rec)) : +p.burden;
       out.push({ h, m, col, vc: M.flyV(fly.K, m, h.stemming), vf: face ? M.flyV(fly.K, m, fb) : 0 });
     }
     return { list: out, open };
@@ -106,11 +115,14 @@
     });
     if (!pts.length && !local) add('warn', 'pts', 'No protected points entered: vibration, airblast and flyrock were not checked against any building or road.', 'لم تُدخل نقاط محمية: لم يُفحص الاهتزاز وضغط الهواء والتطاير عند أي مبنى أو طريق.');
     if (open && !T.used) add('warn', 'topo', `Flyrock was calculated over flat ground at the bench floor (${T.why}).`, `حُسب التطاير فوق أرض مستوية عند قاع المصطبة (${T.why}).`);
+    if (open && !S.frontOffset(rec) && !(+site.fly.faceBurden > 0)) add('warn', 'edge', 'In this design the first row is half a burden from the boundary. If the boundary is the bench crest, create the pattern again: flyrock was calculated for a full burden.', 'في هذا التصميم الصف الأول على بعد نصف بردن من الحد. إن كان الحد هو حافة المصطبة فأعد إنشاء النمط، لأن التطاير محسوب لبردن كامل.');
+    const fb = open ? S.frontBurden(rec, T) : null, B0 = open ? +rec.params.burden : 0; if (fb && fb.min < B0 * 0.75) add('warn', 'front', `By the survey, the first row is only ${f0(fb.min, 1)} m from the crest at its closest hole (design burden ${f0(B0, 1)} m). Measure it and enter it in Site inputs: a small burden throws rock much farther.`, `حسب المسح، أقرب ثقب في الصف الأول يبعد ${f0(fb.min, 1)} م فقط عن حافة المصطبة (بردن التصميم ${f0(B0, 1)} م). قِسه وأدخله في مدخلات الموقع: البردن الصغير يزيد التطاير كثيراً.`);
+    if (fb && fb.median > B0 * 1.5) add('warn', 'front', `By the survey, the crest is ${f0(fb.median, 1)} m in front of the first row (design burden ${f0(B0, 1)} m): the front rock may not move, raising vibration and flyrock from the collars.`, `حسب المسح، حافة المصطبة على بعد ${f0(fb.median, 1)} م أمام الصف الأول (بردن التصميم ${f0(B0, 1)} م): قد لا يتحرك الصخر الأمامي فيزيد الاهتزاز والتطاير من فوهات الثقوب.`);
     const rl = rec.summary.relief; if (rl && rl.early) add('stop', 'relief', `${rl.early} holes fire before the rock ahead of them has moved: high vibration and flyrock risk.`, `${rl.early} ثقب ينفجر قبل أن يتحرك الصخر أمامه: خطر اهتزاز وتطاير مرتفع.`); else if (rl && rl.short) add('warn', 'relief', `${rl.short} holes have under 3 ms per metre of burden relief.`, `${rl.short} ثقب تحريره أقل من 3 مللي ثانية لكل متر بردن.`);
     if (site.air.inversion && open) add('warn', 'weather', 'Temperature inversion or low cloud: 20 dB were added to airblast. Postpone if you can.', 'انعكاس حراري أو سحب منخفضة: أُضيف 20 ديسيبل لضغط الهواء. أجّل التفجير إن أمكن.');
     const cal = +law.n >= 1; if (!cal) add('warn', 'cal', 'Vibration uses general published constants, not your site. Treat the numbers as a first estimate until records from your blasts are fitted.', 'الاهتزاز محسوب بثوابت منشورة عامة وليست لموقعك. اعتبر الأرقام تقديراً أولياً حتى تُعاير بسجلات من تفجيراتك.');
     const rank = { stop: 3, warn: 2, info: 1, ok: 0 }; items.sort((a, b) => rank[b.level] - rank[a.level]); const worst = items.reduce((a, i) => Math.max(a, rank[i.level]), 0);
-    return { v: 1, decision: worst === 3 ? 'stop' : worst === 2 ? 'review' : 'go', items, points: pts, fly, terrain: { used: T.used, why: T.why }, calibrated: cal, level: cal ? 1 : 0, frame: F };
+    return { v: 1, decision: worst === 3 ? 'stop' : worst === 2 ? 'review' : 'go', items, points: pts, fly, terrain: { used: T.used, why: T.why }, calibrated: cal, level: cal ? 1 : 0, frame: F, frontBurden: fb };
   };
   S.DECISION = { stop: ['Do not fire this design', 'لا تنفّذ هذا التصميم', 'crit'], review: ['Review before firing', 'راجع قبل التنفيذ', 'warn'], go: ['Within all entered limits', 'ضمن كل الحدود المدخلة', 'ok'] };
 })(typeof window !== 'undefined' ? window.TM : globalThis.TM);

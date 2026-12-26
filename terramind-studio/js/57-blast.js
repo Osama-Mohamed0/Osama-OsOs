@@ -23,12 +23,14 @@
     const az = (o.azimuth || 0) * TM.D2R, ux = Math.sin(az), uy = Math.cos(az), vx = uy, vy = -ux; // u = along row (spacing), v = across rows (burden), +v = right of the row azimuth
     const c = TM.Str.centroid(poly); let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity;
     for (const p of poly) { const du = (p[0] - c[0]) * ux + (p[1] - c[1]) * uy, dv = (p[0] - c[0]) * vx + (p[1] - c[1]) * vy; umin = Math.min(umin, du); umax = Math.max(umax, du); vmin = Math.min(vmin, dv); vmax = Math.max(vmax, dv); }
+    // distance from the free-face edge of the boundary to the first row. New designs use one full burden; designs without the value were laid out at half a burden.
+    const fo = numOr(o.frontOffset, o.burden / 2); if (!(fo > 0)) throw new Error(L('The first-row distance must be greater than zero.', 'مسافة الصف الأول يجب أن تكون أكبر من صفر.'));
     const holes = []; let row = 0, line = 0; const side = o.faceSide === 'left' ? -1 : 1;
     const dip = dipDeg * TM.D2R, len = (+o.benchH + subdrill) / Math.sin(dip), dirH = Math.cos(dip) * side; // inclined holes lean out toward the free face
-    for (let w = o.burden / 2; w <= vmax - vmin; w += +o.burden, line++) {
+    for (let w = fo; w <= vmax - vmin + 1e-6; w += +o.burden, line++) {
       const v = side > 0 ? vmax - w : vmin + w, shift = o.pattern === 'staggered' && line % 2 ? o.spacing / 2 : 0; let col = 0;
       for (let u = umin + o.spacing / 2 + shift; u <= umax; u += +o.spacing) {
-        const x = c[0] + u * ux + v * vx, y = c[1] + u * uy + v * vy; if (!TM.Surf.pointInPoly(x, y, poly)) continue;
+        const x = c[0] + u * ux + v * vx, y = c[1] + u * uy + v * vy, m = (fo - o.burden / 2) * side; if (!TM.Surf.pointInPoly(x + vx * m, y + vy * m, poly)) continue; // the rock a hole breaks lies in front of it: its middle must be inside the boundary
         const z = o.collarOnTopo ? (TM.topoZ(x, y) || zc) : zc; if (!col) row++;
         holes.push({ id: `R${String(row).padStart(2, '0')}H${String(++col).padStart(2, '0')}`, row, col, x, y, z, ex: x + vx * len * dirH, ey: y + vy * len * dirH, ez: z - len * Math.sin(dip), length: len });
       }
