@@ -61,7 +61,7 @@
   function put(key, o) { dispose(key); if (o) { objs[key] = o; scene.add(o); } }
 
   // ---------------------------------------------------------------- builders
-  VP.rebuildAll = function () { VP.fit(); VP.buildGrid(); VP.buildSurfaces(); VP.buildHoles(); VP.buildStrings(); VP.buildSolids(); VP.buildBM(); VP.buildPit(); VP.buildDesign(); VP.buildBlast(); VP.buildInfill(); VP.applySlice(); };
+  VP.rebuildAll = function () { VP.fit(); VP.buildGrid(); VP.buildSurfaces(); VP.buildHoles(); VP.buildStrings(); VP.buildSolids(); VP.buildBM(); VP.buildPit(); VP.buildDesign(); VP.buildBlast(); if (VP.buildBlastZones) VP.buildBlastZones(); VP.buildInfill(); VP.applySlice(); };
   VP.buildGrid = function () {
     const e = TM.extents(), st = e.size > 1500 ? 500 : 100, pts = []; const x0 = Math.floor(e.x0 / st) * st, x1 = Math.ceil(e.x1 / st) * st, y0 = Math.floor(e.y0 / st) * st, y1 = Math.ceil(e.y1 / st) * st, z = e.z0 - 20;
     for (let x = x0; x <= x1; x += st) pts.push(V3(x, y0, z), V3(x, y1, z)); for (let y = y0; y <= y1; y += st) pts.push(V3(x0, y, z), V3(x1, y, z));
@@ -198,6 +198,7 @@
       else if (k === 'designSurf' || k === 'designStr') o.visible = v.designP !== false;
       else if (k === 'dumpSurf' || k === 'dumpStr') o.visible = v.dumpP !== false;
       else if (k === 'blast') o.visible = v.blast !== false;
+      else if (k === 'blastZones') o.visible = v.blastZones === true;
       else if (k === 'grid') o.visible = v.grid !== false;
     }
   };
@@ -263,6 +264,7 @@
     const box = VP.labelsEl; if (!box || !TM.P) return; const w = box.clientWidth, h = box.clientHeight; const items = [];
     if (VP.vis.holes && VP.vis.labels) for (const hh of TM.rt.holes) items.push({ p: V3(hh.collar.x, hh.collar.y, hh.collar.z + 5), t: hh.id, cls: VP.flagged && VP.flagged.has(hh.id) ? 'flag' : '' });
     if (VP.vis.infill) for (const hh of TM.P.settings.infill || []) items.push({ p: V3(hh.collar[0], hh.collar[1], hh.collar[2] + 5), t: hh.id, cls: 'ph' });
+    if (VP.vis.blastZones === true && TM.P.blast && TM.P.blastSite) for (const p of TM.P.blastSite.points || []) items.push({ p: V3(p.x, p.y, p.z + 12), t: p.name, cls: 'ph' });
     if (box.childElementCount !== items.length) box.innerHTML = items.map(() => '<span class="lbl"></span>').join('');
     const v = new THREE.Vector3();
     items.forEach((it, i) => { const el = box.children[i]; v.copy(it.p).project(camera); const vis = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && VP.passesClip(it.p); el.hidden = !vis; if (!vis) return; el.style.left = ((v.x + 1) / 2 * w) + 'px'; el.style.top = ((1 - v.y) / 2 * h) + 'px'; if (el.textContent !== it.t) el.textContent = it.t; el.className = 'lbl ' + it.cls; });

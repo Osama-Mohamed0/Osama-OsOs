@@ -130,6 +130,8 @@ The browser edition needs no installation or server. On Windows, double-click `i
 | Dump design | Pit Design → Dump design | Lifts stepping in from a base string at the angle of repose, capacity. |
 | Solids | Geology & Solids | Triangulate between section strings, voxel Booleans (∩, ∪, −), solid report with block-model tonnes and grade. |
 | Drill & blast | Drill & Blast | Square/staggered patterns in a polygon, hole dip and azimuth, sub-drill, stemming, powder factor, delays, free-face side. Charge in any 8 ms window (with optional detonator scatter), burden relief, per-hole loading edits, CSV import/export. |
+| Blast safety | Drill & Blast → Safety check | Vibration, airblast and flyrock at every protected point with a 95 % range, clearance zones over the terrain, stop / review / go card with sources, PDF. |
+| Blast simulation | Drill & Blast | Fragment-size curve with measured accuracy, hole-by-hole 3D playback with a volume-conserving muckpile, comparison of up to seven designs. |
 | Plots | Surfaces & Plots → Plan / section plots (F7) | Plan or section sheets (A3) with grid, title block, scale bar and legend. Digitise on section. SVG/PNG/PDF export. |
 | Report | AI & Reports → Executive report | Summary, QA/QC, resource by class, grade-tonnage, pit-by-pit, schedule, sensitivity, recommendations. Print/PDF, HTML or Markdown. |
 
@@ -155,7 +157,12 @@ js/45-implicit.js     RBF implicit modelling, surface nets, volume, point-in-sol
 js/50-mining.js       economics, max-flow LG, nested shells, pit-by-pit, design, schedule
 js/52-design.js       pit (ramp, switchbacks) and dump design from strings
 js/55-workflow.js     high-level operations shared by UI and AI (single plan for KPIs/schedule/report)
-js/57-blast.js        open-pit drill & blast patterns
+js/57-blast.js        open-pit drill & blast patterns, per-hole loading, 8 ms charge, burden relief
+js/57a-blast-models.js  every blast equation, constant and limit with its source and confirmation status
+js/57b-blast-safety.js  vibration, airblast, flyrock over terrain, clearance zones, decision card
+js/57c-blast-frag.js  Kuz-Ram / Swebrec fragmentation and its measured error on published blasts
+js/57d-blast-sim.js   rock movement and volume-conserving muckpile
+js/91-blast-ui.js     blast dialogs, 3D playback, design comparison
 js/58-underground.js  stope optimiser, tunnels & spiral decline, ring and face-round blasting, OP→UG transition
 js/60-viewport.js     three.js scene, section clipping, picking, sketching
 js/70-ui.js           forms, tables, SVG charts, layers, KPIs, inspector

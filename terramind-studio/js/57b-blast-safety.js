@@ -1,0 +1,116 @@
+/* TerraMind Studio — blast safety engine: vibration, airblast and flyrock at every protected point, clearance zones over the terrain, decision card.
+   Input: a blast record (TM.Blast contract v1) + the project's blast site settings (TM.P.blastSite). Output: plain data; the interface and the video only read it. */
+(function (TM) {
+  'use strict';
+  const S = TM.BlastSafety = {}, M = TM.BlastModels, B = TM.Blast, L = (e, a) => TM.L ? TM.L(e, a) : e, f0 = (v, d = 0) => TM.fmt(v, d);
+
+  S.defaults = () => ({ v: 1, points: [], ppv: { K: M.PPV_DEFAULT.K, B: M.PPV_DEFAULT.B, sigma: M.PPV_DEFAULT.sigma, n: 0 }, fly: { K: M.FLY_K.hard, faceBurden: null, fp: 4, fe: 2 }, air: { inversion: false }, frag: { mode: 'rating', rmd: 'jointed', jps: 20, jpo: 20, ucs: 80, E: 30, density: null, A: null, n: 0, dev: 0, rws: null, oversize: 1, block: null }, move: { eta: M.MOVE.eta[1], swell: M.MOVE.swell, repose: M.MOVE.repose } });
+  S.site = function (P = TM.P) { const d = S.defaults(), s = P.blastSite || {}; const o = Object.assign({}, d, s); for (const k of ['ppv', 'fly', 'air', 'frag', 'move']) o[k] = Object.assign({}, d[k], s[k]); o.points = s.points || []; P.blastSite = o; return o; };
+
+  // geometry shared by every module: face normal, floor, terrain
+  S.frame = function (rec) {
+    const p = rec.params || {}, a = (+p.azimuth || 0) * Math.PI / 180, side = p.faceSide === 'left' ? -1 : 1, hs = rec.holes; let x = 0, y = 0, z = 0; hs.forEach(h => { x += h.x; y += h.y; z += h.z; }); const n = hs.length || 1;
+    return { c: [x / n, y / n, z / n], u: [Math.sin(a), Math.cos(a)], n: [Math.cos(a) * side, -Math.sin(a) * side], H: +p.benchH || 0 };
+  };
+  // The survey is used only when it shows this bench: collars on the surface (within 2 m) and lower ground in front of the first row.
+  S.terrain = function (rec) {
+    const F = S.frame(rec), hs = rec.holes, floor = hs.reduce((a, h) => Math.min(a, h.z), Infinity) - F.H; const d = hs.map(h => TM.topoZ(h.x, h.y) - h.z).filter(isFinite).map(Math.abs).sort((a, b) => a - b);
+    const flat = (why, ar) => ({ used: false, floor, z: () => floor, why: L(why, ar) });
+    if (d.length < hs.length * 0.8) return flat('no surveyed surface over the blast', 'لا يوجد سطح مساحي فوق التفجير'); if (d[d.length >> 1] > 2) return flat('the surveyed surface does not pass through the hole collars', 'السطح المساحي لا يمر بأطواق الثقوب');
+    const front = hs.filter(h => h.row === 1).map(h => TM.topoZ(h.x + F.n[0] * (+rec.params.burden + F.H), h.y + F.n[1] * (+rec.params.burden + F.H))).filter(isFinite).sort((a, b) => a - b); const zf = front[front.length >> 1];
+    if (!(zf < F.c[2] - F.H * 0.5)) return flat('the surveyed surface shows no free face in front of the first row', 'السطح المساحي لا يُظهر وجهاً حراً أمام الصف الأول');
+    return { used: true, floor, z: (X, Y) => { const z = TM.topoZ(X, Y); return isFinite(z) ? z : floor; }, why: L('surveyed surface', 'السطح المساحي') };
+  };
+
+  // ---------------------------------------------------------------- vibration: worst 8 ms window for this point (its own charge and its own nearest hole)
+  S.ppvAt = function (rec, pt, law) {
+    const s = rec.holes.filter(h => h.charge > 0).sort((a, b) => a.delay - b.delay); if (!s.length) return null; const D = s.map(h => Math.hypot(h.x - pt.x, h.y - pt.y, h.z - pt.z)); let i = 0, kg = 0, best = null, near = Infinity;
+    for (let j = 0; j < s.length; j++) { kg += s[j].charge; near = Math.min(near, D[j]); while (s[j].delay - s[i].delay >= B.WINDOW_MS - 1e-6) kg -= s[i++].charge; let d = Infinity; for (let k = i; k <= j; k++) if (D[k] < d) d = D[k]; const v = M.ppv(d, kg, law.K, law.B); if (!best || v > best.p50) best = { p50: v, D: d, W: kg, t0: s[i].delay }; }
+    const col = s.reduce((a, h) => Math.max(a, h.length - (h.stemming || 0)), 0); if (near <= col) return { refused: true, near, D: best.D, W: best.W }; // the law treats the charge as a point: meaningless closer than the charge is long
+    best.p95 = best.p50 * Math.pow(10, M.Z95 * law.sigma); best.near = near; return best;
+  };
+  // Largest charge per 8 ms that keeps the 95 % value inside the limit
+  S.allowCharge = (D, limit, law) => M.chargeFor(D, limit / Math.pow(10, M.Z95 * law.sigma), law.K, law.B);
+
+  // ---------------------------------------------------------------- airblast
+  S.airAt = function (rec, pt, F, v) {
+    const W = rec.summary.mic.kg, D = v.near, front = (pt.x - F.c[0]) * F.n[0] + (pt.y - F.c[1]) * F.n[1] > 0; if (!(W > 0)) return null;
+    const c = ['all', front ? 'front' : 'behind'].map(k => Object.assign({ eq: k }, M.airblast(D, W, k))).map(r => Object.assign(r, { p95: r.db + M.Z95 * r.se })); return c.sort((a, b) => b.p95 - a.p95)[0];
+  };
+
+  // ---------------------------------------------------------------- flyrock launch speeds
+  // Confinement: stemming for cratering (all directions), burden for face burst (front half only, first row and holes with no hole ahead).
+  S.launch = function (rec, fly) {
+    const p = rec.params, out = []; let open = 0;
+    for (const h of rec.holes) {
+      if (!(h.charge > 0)) continue; const col = h.length - (h.stemming || 0), m = col >= 1 ? h.charge / col : h.charge; // columns under 1 m: the mass itself (Richards & Moore)
+      if (!(h.stemming > 0.1)) { open++; continue; }
+      const face = h.row === 1 || h.relief == null, fb = +fly.faceBurden > 0 && h.row === 1 ? +fly.faceBurden : +p.burden;
+      out.push({ h, m, col, vc: M.flyV(fly.K, m, h.stemming), vf: face ? M.flyV(fly.K, m, fb) : 0 });
+    }
+    return { list: out, open };
+  };
+  // Safety factor at a point: how many times the predicted range would have to grow to reach it (over the real height difference)
+  S.flyAt = function (la, pt, F) {
+    let sf = Infinity, by = null; for (const q of la.list) { const dx = pt.x - q.h.x, dy = pt.y - q.h.y, d = Math.hypot(dx, dy), need = M.v2ToReach(d, pt.z - q.h.z), front = dx * F.n[0] + dy * F.n[1] > 0, v = front ? Math.max(q.vc, q.vf) : q.vc, s = need / (v * v); if (s < sf) { sf = s; by = { hole: q.h.id, mode: front && q.vf > q.vc ? 'face' : 'crater', d }; } }
+    return by ? Object.assign({ sf }, by) : null;
+  };
+  // Clearance outline: farthest reachable ground in each direction, with the range multiplied by `factor`
+  S.reach = function (la, F, T, factor, nAz = 72) {
+    const vm = la.list.reduce((a, q) => Math.max(a, q.vc, q.vf), 0) * Math.sqrt(factor); if (!vm) return null; const R0 = la.list.reduce((a, q) => Math.max(a, Math.hypot(q.h.x - F.c[0], q.h.y - F.c[1])), 0), drop = 60 + F.H;
+    // far limit: level range plus the extra gained by falling 60 m below the floor
+    const far = R0 + vm * Math.sqrt(vm * vm + 2 * M.G * drop) / M.G, step = Math.max(1, far / 400), pts = []; let max = 0;
+    for (let k = 0; k < nAz; k++) {
+      const a = k / nAz * 2 * Math.PI, ux = Math.sin(a), uy = Math.cos(a); let d = far;
+      for (; d > 0; d -= step) { const x = F.c[0] + ux * d, y = F.c[1] + uy * d, z = T.z(x, y); let hit = false; for (const q of la.list) { const dx = x - q.h.x, dy = y - q.h.y, front = dx * F.n[0] + dy * F.n[1] > 0, v = (front ? Math.max(q.vc, q.vf) : q.vc), v2 = v * v * factor, h = z - q.h.z; if (M.G * (h + Math.sqrt(h * h + dx * dx + dy * dy)) <= v2) { hit = true; break; } } if (hit) break; }
+      d = Math.max(0, d); max = Math.max(max, d); const x = F.c[0] + ux * d, y = F.c[1] + uy * d; pts.push([x, y, T.z(x, y)]);
+    }
+    return { pts, max };
+  };
+  // Distance from the blast at which the 95 % vibration falls to `limit`
+  S.vibRadius = (rec, limit, law) => { const w = rec.summary.mic.kg; return w > 0 ? Math.sqrt(w) * Math.pow(law.K * Math.pow(10, M.Z95 * law.sigma) / limit, 1 / law.B) : 0; };
+
+  // ---------------------------------------------------------------- everything together
+  S.run = function (rec, site) {
+    site = site || S.site(); const F = S.frame(rec), T = S.terrain(rec), law = site.ppv, open = rec.kind === 'bench', items = [], add = (level, id, en, ar, extra) => items.push(Object.assign({ level, id, text: L(en, ar) }, extra));
+    const la = open ? S.launch(rec, site.fly) : null, fly = la ? { K: site.fly.K, zones: la.list.length ? { base: S.reach(la, F, T, 1), equipment: S.reach(la, F, T, site.fly.fe), people: S.reach(la, F, T, site.fly.fp) } : null } : null;
+    if (fly && la.list.length) {
+      const top = la.list.reduce((a, q) => q.vc > a.vc ? q : a), ft = la.list.reduce((a, q) => q.vf > a.vf ? q : a); const lev = v => v * v / M.G, sc = k => Math.pow(k / site.fly.K, 2); const L0 = Math.max(lev(top.vc), lev(ft.vf)), mk = M.mckenzie(top.h.diameter, top.h.stemming, top.col, top.m);
+      Object.assign(fly, { crater: lev(top.vc), face: lev(ft.vf), level: L0, low: L0 * sc(M.FLY_K.soft), high: L0 * sc(M.FLY_K.max), lundborg: M.lundborg(top.h.diameter), mckenzie: mk && mk.range, vmax: Math.max(top.vc, ft.vf) });
+    }
+    if (la && la.open) add('stop', 'stem', `${la.open} charged holes have no stemming: flyrock from them cannot be predicted.`, `${la.open} ثقب مشحون بلا حشو: لا يمكن توقع تطاير الصخور منه.`);
+    // a tunnel face round is drawn in its own local axes: it has no position in the mine, so no distance to a point exists
+    const local = rec.kind === 'face'; if (local) add('warn', 'local', 'This face round has no position in mine coordinates, so vibration at the protected points was not checked.', 'واجهة النفق هذه بلا موقع في إحداثيات المنجم، لذلك لم يُفحص الاهتزاز عند النقاط المحمية.');
+    if (!open) add('info', 'ug', 'Airblast and flyrock are checked for surface bench blasts only.', 'ضغط الهواء والتطاير يُفحصان لتفجيرات المصاطب السطحية فقط.');
+    const pts = local ? [] : site.points.map(pt => {
+      const r = { pt, D: null }, ty = M.PROTECT[pt.type] || M.PROTECT.house, v = S.ppvAt(rec, pt, law); r.D = v ? v.near : null; const lim = +pt.limit > 0 ? +pt.limit : v ? M.LIMITS[pt.std || ty.std].ppv(v.D) : null; r.limit = lim; r.std = +pt.limit > 0 ? 'custom' : (pt.std || ty.std); r.ppv = v;
+      const nm = pt.name;
+      if (r.std !== 'none') {
+        if (v && v.refused) add('stop', 'ppv', `${nm}: only ${f0(v.near)} m from a charge — too close for the vibration law; it needs a near-field study.`, `${nm}: على بعد ${f0(v.near)} م فقط من شحنة، وهذا أقرب من مجال قانون الاهتزاز ويحتاج دراسة خاصة.`, { pt: nm });
+        else if (v && lim) { r.allow = S.allowCharge(v.D, lim, law); const t = `${f0(v.p50, 1)} – ${f0(v.p95, 1)}`; if (v.p50 > lim) add('stop', 'ppv', `${nm}: vibration ${t} mm/s, limit ${f0(lim, 1)}. Cut the charge in 8 ms to ${f0(r.allow)} kg.`, `${nm}: الاهتزاز ${t} مم/ث والحد ${f0(lim, 1)}. خفّض الشحنة خلال 8 مللي ثانية إلى ${f0(r.allow)} كغ.`, { pt: nm }); else if (v.p95 > lim) add('warn', 'ppv', `${nm}: vibration ${t} mm/s may pass the ${f0(lim, 1)} limit. Up to ${f0(r.allow)} kg in 8 ms keeps it inside with 95 % confidence; otherwise monitor it.`, `${nm}: الاهتزاز ${t} مم/ث وقد يتجاوز الحد ${f0(lim, 1)}. حتى ${f0(r.allow)} كغ خلال 8 مللي ثانية يبقيه داخل الحد بثقة 95%، وإلا فراقبه بجهاز.`, { pt: nm }); else add('ok', 'ppv', `${nm}: vibration ${t} mm/s, inside the ${f0(lim, 1)} limit.`, `${nm}: الاهتزاز ${t} مم/ث، داخل الحد ${f0(lim, 1)}.`, { pt: nm }); }
+        else if (v) add('warn', 'ppv', `${nm}: vibration ${f0(v.p50, 1)} – ${f0(v.p95, 1)} mm/s, but no limit was entered for it.`, `${nm}: الاهتزاز ${f0(v.p50, 1)} – ${f0(v.p95, 1)} مم/ث، ولم يُدخل له حد.`, { pt: nm });
+      }
+      if (open && v && !v.refused && (pt.type === 'house' || pt.type === 'heritage')) {
+        const a = S.airAt(rec, pt, F, v), al = +pt.airLimit > 0 ? +pt.airLimit : M.AIR_LIMIT, up = site.air.inversion ? 20 : 0; r.air = Object.assign(a, { limit: al, up }); const t = `${f0(a.db + up)} – ${f0(a.p95 + up)}`;
+        const note = a.inRange ? ['', ''] : [' The distance is outside the measured range of the equation.', ' المسافة خارج مدى قياسات المعادلة.'];
+        if (a.db + up > al) add('stop', 'air', `${nm}: airblast ${t} dB, limit ${f0(al)}.${note[0]}`, `${nm}: ضغط الهواء ${t} ديسيبل والحد ${f0(al)}.${note[1]}`, { pt: nm }); else if (a.p95 + up > al) add('warn', 'air', `${nm}: airblast ${t} dB may pass the ${f0(al)} limit.${note[0]}`, `${nm}: ضغط الهواء ${t} ديسيبل وقد يتجاوز الحد ${f0(al)}.${note[1]}`, { pt: nm }); else add(a.inRange ? 'ok' : 'warn', 'air', `${nm}: airblast ${t} dB, inside the ${f0(al)} limit.${note[0]}`, `${nm}: ضغط الهواء ${t} ديسيبل، داخل الحد ${f0(al)}.${note[1]}`, { pt: nm });
+      }
+      if (la && la.list.length) {
+        const q = S.flyAt(la, pt, F), need = ty.people ? site.fly.fp : site.fly.fe; r.fly = Object.assign(q, { need }); const t = f0(q.sf, 1);
+        if (q.sf < 1 && pt.type !== 'people' && pt.type !== 'equipment') add('stop', 'fly', `${nm}: inside the predicted flyrock range (factor ${t}). Change the design.`, `${nm}: داخل مدى التطاير المتوقع (معامل ${t}). عدّل التصميم.`, { pt: nm });
+        else if (q.sf < need && !pt.evacuated) add('stop', 'fly', `${nm}: flyrock safety factor ${t}, required ${need}. ${ty.people ? 'Evacuate it before firing or change the design.' : 'Move or protect it, or change the design.'}`, `${nm}: معامل أمان التطاير ${t} والمطلوب ${need}. ${ty.people ? 'أخلِه قبل التفجير أو عدّل التصميم.' : 'انقله أو احمه أو عدّل التصميم.'}`, { pt: nm });
+        else if (q.sf < need) add('warn', 'fly', `${nm}: inside the clearance zone (factor ${t}, required ${need}); marked as evacuated. Confirm it on site before firing.`, `${nm}: داخل منطقة الإخلاء (معامل ${t} والمطلوب ${need}) ومسجّل أنه سيُخلى. تأكد من ذلك ميدانياً قبل التفجير.`, { pt: nm });
+        else add('ok', 'fly', `${nm}: flyrock safety factor ${t}, required ${need}.`, `${nm}: معامل أمان التطاير ${t} والمطلوب ${need}.`, { pt: nm });
+      }
+      return r;
+    });
+    if (!pts.length && !local) add('warn', 'pts', 'No protected points entered: vibration, airblast and flyrock were not checked against any building or road.', 'لم تُدخل نقاط محمية: لم يُفحص الاهتزاز وضغط الهواء والتطاير عند أي مبنى أو طريق.');
+    if (open && !T.used) add('warn', 'topo', `Flyrock was calculated over flat ground at the bench floor (${T.why}).`, `حُسب التطاير فوق أرض مستوية عند قاع المصطبة (${T.why}).`);
+    const rl = rec.summary.relief; if (rl && rl.early) add('stop', 'relief', `${rl.early} holes fire before the rock ahead of them has moved: high vibration and flyrock risk.`, `${rl.early} ثقب ينفجر قبل أن يتحرك الصخر أمامه: خطر اهتزاز وتطاير مرتفع.`); else if (rl && rl.short) add('warn', 'relief', `${rl.short} holes have under 3 ms per metre of burden relief.`, `${rl.short} ثقب تحريره أقل من 3 مللي ثانية لكل متر بردن.`);
+    if (site.air.inversion && open) add('warn', 'weather', 'Temperature inversion or low cloud: 20 dB were added to airblast. Postpone if you can.', 'انعكاس حراري أو سحب منخفضة: أُضيف 20 ديسيبل لضغط الهواء. أجّل التفجير إن أمكن.');
+    const cal = +law.n >= 1; if (!cal) add('warn', 'cal', 'Vibration uses general published constants, not your site. Treat the numbers as a first estimate until records from your blasts are fitted.', 'الاهتزاز محسوب بثوابت منشورة عامة وليست لموقعك. اعتبر الأرقام تقديراً أولياً حتى تُعاير بسجلات من تفجيراتك.');
+    const rank = { stop: 3, warn: 2, info: 1, ok: 0 }; items.sort((a, b) => rank[b.level] - rank[a.level]); const worst = items.reduce((a, i) => Math.max(a, rank[i.level]), 0);
+    return { v: 1, decision: worst === 3 ? 'stop' : worst === 2 ? 'review' : 'go', items, points: pts, fly, terrain: { used: T.used, why: T.why }, calibrated: cal, level: cal ? 1 : 0, frame: F };
+  };
+  S.DECISION = { stop: ['Do not fire this design', 'لا تنفّذ هذا التصميم', 'crit'], review: ['Review before firing', 'راجع قبل التنفيذ', 'warn'], go: ['Within all entered limits', 'ضمن كل الحدود المدخلة', 'ok'] };
+})(typeof window !== 'undefined' ? window.TM : globalThis.TM);

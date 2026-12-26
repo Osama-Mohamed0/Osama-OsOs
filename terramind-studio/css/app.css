@@ -275,3 +275,13 @@ input[type=color]{padding:0;height:30px}
 .help-doc h3{margin:6px 0 2px;font-family:var(--f-cond);font-size:14px;color:var(--em-ink)} .help-doc p,.help-doc li{color:var(--fg-2);line-height:1.6}
 .live{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;padding:8px;border:1px solid var(--line-2);border-radius:6px;background:var(--panel-2);position:sticky;top:-16px;z-index:2}
 .live .kpi-s,.blast-kpi .kpi-s{white-space:normal;overflow:visible} .live .kpi-v{font-size:15px} .live .ok{color:var(--em-ink)} .live .warn{color:var(--warn)} .live .crit{color:var(--crit)}
+
+/* blast module */
+.blast-card{display:flex;flex-direction:column;gap:10px} .blast-dec{border:1px solid;border-radius:6px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;justify-content:space-between}
+.blast-dec-t{font-size:18px;font-weight:600} .blast-dec.ok{color:var(--em-ink);background:var(--em-soft)} .blast-dec.warn{color:var(--warn);background:var(--warn-soft)} .blast-dec.crit{color:var(--crit);background:var(--crit-soft)}
+.blast-items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px} .blast-items li{display:flex;gap:10px;align-items:baseline;padding:6px 10px;border:1px solid var(--line);border-radius:5px;line-height:1.6}
+.blast-items i{font-style:normal;font-weight:700;width:14px;text-align:center;flex:none} .blast-items .stop i{color:var(--crit)} .blast-items .warn i{color:var(--warn)} .blast-items .ok i{color:var(--em-ink)} .blast-items .info i{color:var(--blue-ink)}
+.blast-src{font-size:11.5px;color:var(--muted);grid-column:1/-1} .blast-src summary{cursor:pointer} .blast-src ul{margin:4px 0;padding-inline-start:18px;line-height:1.7} .blast-src b{color:var(--fg-2);font-weight:600}
+.blast-player{position:absolute;inset-inline:12px 110px;bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;background:var(--panel);border:1px solid var(--line-2);border-radius:8px;z-index:6} .slicer[hidden]{display:none} .blast-player input{flex:1 1 160px;min-width:80px} .blast-player output{white-space:nowrap;min-width:120px} .blast-note{color:var(--warn);font-size:11.5px}
+.blast-player select{background:var(--panel-2);border:1px solid var(--line-2);border-radius:5px;color:inherit;padding:4px} .blast-designs{display:flex;flex-direction:column;gap:6px} .blast-design{display:flex;gap:8px;align-items:center} .blast-design span{flex:1}
+html.printing #printArea .blast-card *{color:#111!important} html.printing #printArea .blast-items li{break-inside:avoid;border-color:#ccc}

@@ -57,8 +57,15 @@
       sec(L('6. Sensitivity', '6. تحليل الحساسية')); const sv = WF.sensitivity();
       tbl([{ label: 'NPV $M', key: 'k' }].concat(sv.factors.map((f, i) => ({ label: f === 1 ? L('Base', 'الأساس') : (f > 1 ? '+' : '−') + Math.round(Math.abs(f - 1) * 100) + '%', get: r => r.v[i], num: true }))), [{ k: L('Gold price', 'سعر الذهب'), v: sv.price.map(x => TM.usd(x / 1e6)) }, { k: L('Operating cost', 'تكاليف التشغيل'), v: sv.cost.map(x => TM.usd(x / 1e6)) }]);
     }
-    // 7 recommendations
-    sec(L('7. Recommendations', '7. التوصيات'));
+    // 7 blast design & safety
+    const hasBlast = P.blast && P.blast.holes.length; if (hasBlast) {
+      sec(L('7. Blast design & safety', '7. تصميم التفجير وسلامته')); const b = WF.blastCheck(), sm = P.blast.summary; para(`<b>${L(...TM.BlastSafety.DECISION[b.decision])}</b>`);
+      para(L(`${sm.holes} holes, ${fmt(sm.explosive_kg)} kg explosive, at most ${fmt(sm.mic.kg)} kg in any 8 ms.`, `${sm.holes} ثقباً، ${fmt(sm.explosive_kg)} كغ متفجرات، بحد أقصى ${fmt(sm.mic.kg)} كغ خلال أي 8 مللي ثانية.`) + (b.clear_people_m ? L(` Clear people to ${fmt(b.clear_people_m)} m and equipment to ${fmt(b.clear_equipment_m)} m from the blast centre.`, ` إخلاء الأفراد حتى ${fmt(b.clear_people_m)} م والمعدات حتى ${fmt(b.clear_equipment_m)} م من مركز التفجير.`) : ''));
+      if (b.points.length) tbl([{ label: L('Point', 'النقطة'), key: 'name' }, { label: L('Distance m', 'المسافة م'), get: r => fmt(r.distance_m), num: true }, { label: L('Vibration mm/s', 'الاهتزاز مم/ث'), get: r => r.ppv_mm_s ? r.ppv_mm_s.join(' – ') : '—', num: true }, { label: L('Limit', 'الحد'), get: r => r.ppv_limit == null ? '—' : r.ppv_limit, num: true }, { label: L('Airblast dB', 'ضغط الهواء ديسيبل'), get: r => r.airblast_db ? r.airblast_db.join(' – ') : '—', num: true }, { label: L('Flyrock factor / required', 'معامل التطاير / المطلوب'), get: r => r.flyrock_factor == null ? '—' : `${r.flyrock_factor} / ${r.flyrock_required}`, num: true }], b.points);
+      b.findings.forEach(x => para(esc(x)));
+    }
+    // recommendations
+    sec(hasBlast ? L('8. Recommendations', '8. التوصيات') : L('7. Recommendations', '7. التوصيات'));
     const recs = TM.AI.cards().map(c => c.text.replace(/<[^>]+>/g, ''));
     if (bm && bm.method !== 'ok') recs.push(L('Use ordinary kriging for the reportable estimate; IDW/NN are suitable as checks.', 'استخدم الكريجنغ العادي للتقدير المعتمد؛ IDW وNN للتحقق فقط.'));
     recs.push(L('Have a Competent Person review the domains, top-cut, variogram and classification before public reporting.', 'يجب أن يراجع الشخص المؤهل المجالات والسقف والتباين والتصنيف قبل الإفصاح العام.'));
