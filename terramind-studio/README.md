@@ -130,6 +130,7 @@ The browser edition needs no installation or server. On Windows, double-click `i
 | Dump design | Pit Design → Dump design | Lifts stepping in from a base string at the angle of repose, capacity. |
 | Solids | Geology & Solids | Triangulate between section strings, voxel Booleans (∩, ∪, −), solid report with block-model tonnes and grade. |
 | Drill & blast | Drill & Blast | Square/staggered patterns in a polygon, hole dip and azimuth, sub-drill, stemming, powder factor, delays, free-face side. Charge in any 8 ms window (with optional detonator scatter), burden relief, per-hole loading edits, CSV import/export. |
+| Blast design aids | Drill & Blast | Dimensions from published rules, ratio checks, decked charges, diagonal and V sequences, timing search inside a burden-relief range, firing contours and first movement, own explosives, powder factor per hole, cost per tonne. |
 | Blast safety | Drill & Blast → Safety check | Vibration, airblast and flyrock at every protected point with a 95 % range, clearance zones over the terrain, stop / review / go card with sources, PDF. |
 | Blast simulation | Drill & Blast | Fragment-size curve with measured accuracy, hole-by-hole 3D playback with a volume-conserving muckpile, comparison of up to seven designs. |
 | Blast video | Drill & Blast → Blast video | Arabic / English video from the simulation result (Blender 4.2+): firing order, clearance zones, slow motion with a clock, real speed, muckpile, decision, and a last card with the calibration state of every model. |
@@ -167,6 +168,7 @@ js/57d-blast-sim.js   rock movement and volume-conserving muckpile
 js/87a-blast-video.js  blast video: result file, titles and cards, Blender package
 js/87b-blast-video-py.js  generated from blender/build_blast.py by tools/embed-blender.js
 blender/build_blast.py  draws the result file as a video; --verify checks it against the file
+js/57f-blast-design.js  pattern rules, design checks, own explosives, ground per hole, timing search, isochrones, cost
 js/57e-blast-calib.js  blast log, site-law fitting, credibility levels, test on 204 real records
 js/92-blast-log-ui.js  blast log and calibration dialogs
 js/91-blast-ui.js     blast dialogs, 3D playback, design comparison

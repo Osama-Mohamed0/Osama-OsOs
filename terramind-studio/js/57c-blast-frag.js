@@ -23,7 +23,7 @@
       if (!(h.charge > 0)) { dead++; continue; } const k = [h.charge.toFixed(2), h.explosive, h.diameter, h.stemming].join('|'); let g = memo.get(k);
       if (!g) {
         const rws = +f.rws > 0 ? +f.rws : M.RWS[h.explosive]; if (!rws) return { refused: L(`Enter the relative weight strength (RWS, ANFO = 100) of ${h.explosive} from its data sheet.`, `أدخل القوة الوزنية النسبية (RWS، ‏ANFO = 100) لـ ${h.explosive} من نشرة المنتج.`) };
-        const x = F.x50(A, V, h.charge, rws), Lc = Math.min(p.benchH, h.length - (h.stemming || 0) - (+p.subdrill || 0)), n = F.uniformity({ B: +p.burden, S: +p.spacing, d: h.diameter, H: +p.benchH, L: Lc, dev: +f.dev, staggered: p.pattern === 'staggered' });
+        const x = F.x50(A, V, h.charge, rws), Lc = Math.min(p.benchH, (h.decks ? h.decks.reduce((a, d) => a + d.bot - d.top, 0) : h.length - (h.stemming || 0)) - (+p.subdrill || 0)), n = F.uniformity({ B: +p.burden, S: +p.spacing, d: h.diameter, H: +p.benchH, L: Lc, dev: +f.dev, staggered: p.pattern === 'staggered' });
         if (!(n > 0.3)) return { refused: L('The hole diameter and charge length are too small for this burden: the size curve is not defined for this pattern.', 'القطر وطول الشحنة صغيران جداً لهذا البردن: منحنى المقاسات غير معرّف لهذا النمط.') }; if (x >= 0.8 * xmax) return { refused: L(`The predicted mean size (${x.toFixed(2)} m) is close to the largest possible block (${xmax.toFixed(2)} m): the pattern is under-charged and the equation does not apply.`, `المقاس المتوسط المتوقع (${x.toFixed(2)} م) قريب من أكبر كتلة ممكنة (${xmax.toFixed(2)} م): الشحن ضعيف والمعادلة لا تنطبق.`) };
         g = { x, n, c: 0 }; memo.set(k, g);
       } g.c++; tot++;

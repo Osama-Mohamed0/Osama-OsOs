@@ -177,10 +177,15 @@
     if (ramp.length) g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ramp), clipMat(new THREE.LineBasicMaterial({ color: 0xF97316 })))); put(key + 'Str', g);
   }
   VP.buildBlast = function () {
-    dispose('blast'); const B = TM.P.blast; if (!B || !B.holes.length) return; const pts = [], col = []; const g = new THREE.Group();
-    for (const h of B.holes) { pts.push(V3(h.x, h.y, h.z), V3(h.ex, h.ey, h.ez)); }
-    g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), clipMat(new THREE.LineBasicMaterial({ color: 0xF472B6 }))));
-    g.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(B.holes.map(h => V3(h.x, h.y, h.z + 0.3))), new THREE.PointsMaterial({ color: 0xF472B6, size: 6, sizeAttenuation: false })));
+    dispose('blast'); const B = TM.P.blast; if (!B || !B.holes.length) return; const pts = [], col = [], g = new THREE.Group(), dl = B.holes.filter(h => h.charge > 0).map(h => h.delay), lo = Math.min(...dl), hi = Math.max(...dl), ramp = ['#FDE047', '#FB923C', '#EF4444', '#A855F7', '#3B82F6'].map(c => new THREE.Color(c)), timing = VP.vis.blastTiming !== false && hi > lo;
+    const colour = t => { const x = (t - lo) / (hi - lo || 1) * (ramp.length - 1), i = Math.max(0, Math.min(ramp.length - 2, Math.floor(x))); return ramp[i].clone().lerp(ramp[i + 1], TM.clamp(x - i, 0, 1)); }, base = new THREE.Color(0xF472B6), lc = [], pc = [];
+    for (const h of B.holes) { const c = timing && h.charge > 0 ? colour(h.delay) : base; pts.push(V3(h.x, h.y, h.z), V3(h.ex, h.ey, h.ez)); lc.push(c.r, c.g, c.b, c.r, c.g, c.b); pc.push(c.r, c.g, c.b); }
+    const line = (p, c, m) => { const q = new THREE.BufferGeometry().setFromPoints(p); if (c) q.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return new THREE.LineSegments(q, clipMat(new THREE.LineBasicMaterial(m))); };
+    g.add(line(pts, lc, { vertexColors: true })); const cg = new THREE.BufferGeometry().setFromPoints(B.holes.map(h => V3(h.x, h.y, h.z + 0.3))); cg.setAttribute('color', new THREE.Float32BufferAttribute(pc, 3)); g.add(new THREE.Points(cg, new THREE.PointsMaterial({ vertexColors: true, size: 6, sizeAttenuation: false })));
+    if (timing && B.kind === 'bench' && TM.BlastDesign) { // isochrones and the direction the rock is first pushed
+      const st = [10, 25, 50, 100, 200, 500].find(v => (hi - lo) / v <= 16) || 1000, ip = [], ic = []; for (const s of TM.BlastDesign.isochrones(B, st)) { const c = colour(s.t); ip.push(V3(s.a[0], s.a[1], s.a[2] + 0.4), V3(s.b[0], s.b[1], s.b[2] + 0.4)); ic.push(c.r, c.g, c.b, c.r, c.g, c.b); } if (ip.length) g.add(line(ip, ic, { vertexColors: true }));
+      const F = TM.BlastSafety.frame(B), D = TM.BlastSim.directions(B, F), a = [], L_ = Math.min(+B.params.burden, +B.params.spacing) * 0.42; B.holes.forEach((h, i) => { if (!(h.charge > 0)) return; const [x, y] = D[i], tx = h.x + x * L_, ty = h.y + y * L_, z = h.z + 0.5; a.push(V3(h.x, h.y, z), V3(tx, ty, z)); for (const s of [1, -1]) { const ca = Math.cos(2.6 * s), sa = Math.sin(2.6 * s); a.push(V3(tx, ty, z), V3(tx + (x * ca - y * sa) * L_ * 0.35, ty + (x * sa + y * ca) * L_ * 0.35, z)); } }); g.add(line(a, null, { color: 0xE5E7EB, transparent: true, opacity: 0.7 }));
+    }
     put('blast', g); VP.applyVis();
   };
   VP.applyVis = function () {

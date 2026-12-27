@@ -54,7 +54,7 @@
   C.brief = r => ({ holes: r.holes.length, kg: r.summary.explosive_kg, mic: r.summary.mic.kg, drill: r.summary.drill_m });
   C.add = function (rec, o = {}) { const site = S.site(), log = C.log(), name = String(o.name || '').trim(); if (!name) throw new Error(L('Enter a name.', 'أدخل اسماً.')); if (log.blasts.some(b => b.name === name)) throw new Error(L('A blast with this name is already in the log.', 'يوجد تفجير بهذا الاسم في السجل.')); const b = { id: TM.uid('blast'), name, date: o.date || new Date().toISOString().slice(0, 10), rec: rec ? JSON.parse(JSON.stringify(rec)) : null, planned: o.planned || null, pred: rec ? C.predict(rec, site) : null, actual: {}, readings: [] }; log.blasts.push(b); return b; };
   // Distance and charge of the 8 ms window that governs at a point, taken from the blast as fired
-  C.readingAt = function (b, pt) { const v = b.rec && S.ppvAt(b.rec, pt, S.site().ppv); return v ? { D: v.D, W: v.W } : null; };
+  C.readingAt = function (b, pt) { const v = b.rec && S.ppvAt(b.rec, pt, S.site().ppv, S.site().wave.vp); return v ? { D: v.D, W: v.W } : null; };
   // Was the measured result inside what was predicted before firing? null = nothing to compare
   C.check = function (b) {
     const p = b.pred, a = b.actual || {}, o = { vib: null, frag: null, move: null, fly: null }; if (!p) return o; const r = (b.readings || []).map(q => { const t = p.points.find(k => k.name === q.point); return t && t.p95 != null && +q.ppv > 0 ? q.ppv <= t.p95 : null; }).filter(v => v != null); if (r.length) o.vib = r.every(Boolean);

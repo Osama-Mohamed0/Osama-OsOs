@@ -179,6 +179,7 @@
     if (P.design) h += row('designP', v.designP !== false, P.design.kind === 'pit' ? '#34D399' : '#F2B740', P.design.kind === 'pit' ? L('Pit design', 'تصميم الحفرة') : L('Dump design', 'تصميم المكب'), `${P.design.stats.benches} · ${fmt(P.design.stats.volume / 1e6, 2)} Mm³${P.design.kind === 'pit' && P.settings.pitSource === 'design' ? ' · KPI' : ''}`);
     if (P.dump && P.dump !== P.design) h += row('dumpP', v.dumpP !== false, '#F2B740', L('Dump design', 'تصميم المكب'), `${P.dump.stats.benches} · ${fmt(P.dump.stats.volume / 1e6, 2)} Mm³`);
     if (P.blast) h += row('blast', v.blast !== false, '#F472B6', L('Blast pattern', 'نمط التفجير'), `${P.blast.holes.length} ${L('holes', 'ثقب')}`);
+    if (P.blast && P.blast.kind === 'bench') h += row('blastTiming', v.blastTiming !== false, '#A855F7', L('Firing contours and first movement', 'خطوط التزامن واتجاه الحركة الأولى'), '');
     if (P.blast) h += row('blastZones', v.blastZones === true, '#FDE047', L('Blast clearance zones', 'مناطق إخلاء التفجير'), `${((P.blastSite && P.blastSite.points) || []).length} ${L('points', 'نقطة')}`);
     if ((P.settings.infill || []).length) h += row('infill', v.infill, '#67E8F9', L('Proposed holes', 'آبار مقترحة'), `${P.settings.infill.length}`);
     el.innerHTML = h || `<p class="hint">${L('Empty project. Import data or load the demo.', 'مشروع فارغ. استورد البيانات أو حمّل المشروع التجريبي.')}</p>`; UI.icons();
@@ -186,7 +187,7 @@
   UI.bindLayers = function () {
     const el = $('#layerTree'), V = TM.VP;
     el.addEventListener('click', e => {
-      const eb = e.target.closest('[data-eye]'); if (eb) { const k = eb.dataset.eye; if (k.startsWith('id:')) { const id = k.slice(3); V.hidden.has(id) ? V.hidden.delete(id) : V.hidden.add(id); } else if (k === 'blastZones') { V.vis.blastZones = V.vis.blastZones !== true; V.buildBlastZones(); } else V.vis[k] = V.vis[k] === false ? true : (V.vis[k] === undefined ? false : !V.vis[k]); V.applyVis(); UI.renderLayers(); return; }
+      const eb = e.target.closest('[data-eye]'); if (eb) { const k = eb.dataset.eye; if (k.startsWith('id:')) { const id = k.slice(3); V.hidden.has(id) ? V.hidden.delete(id) : V.hidden.add(id); } else if (k === 'blastTiming') { V.vis.blastTiming = V.vis.blastTiming === false; V.buildBlast(); } else if (k === 'blastZones') { V.vis.blastZones = V.vis.blastZones !== true; V.buildBlastZones(); } else V.vis[k] = V.vis[k] === false ? true : (V.vis[k] === undefined ? false : !V.vis[k]); V.applyVis(); UI.renderLayers(); return; }
       const sb = e.target.closest('[data-seg] button'); if (sb) { const k = sb.parentElement.dataset.seg; V.vis[k] = sb.dataset.v; if (k === 'colorBy') { V.buildHoles(); UI.renderLegend(); } if (k === 'bmFilter') { V.filterBM(); UI.renderKPIs(); } V.applyVis(); UI.renderLayers(); }
     });
     el.addEventListener('input', e => {

@@ -32,6 +32,7 @@
     TM.P = P; TM.rt = { holes: [], comps: null, tin: null, dirty: false, filePath: filePath || null };
     TM.Drill && TM.Drill.rebuild();
     TM.Surf && TM.Surf.rebuildTopo();
+    if (TM.BlastDesign) TM.BlastDesign.syncProducts(P);
     const bu = P && P.blast && TM.Blast ? TM.Blast.upgrade(P.blast) : null; if (bu) { TM.rt.blastUpgrade = bu; TM.logHistory('blast', `charge per 8 ms recalculated: ${Math.round(bu.before)} → ${Math.round(bu.after)} kg`); }
     TM.emit('project', P);
   };

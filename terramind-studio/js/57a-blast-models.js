@@ -14,7 +14,14 @@
     weather: { status: 'secondary', en: 'Temperature inversion and wind shear: up to +20 dB (Hunter Valley study)', ar: 'الانعكاس الحراري وقص الرياح: زيادة حتى 20 ديسيبل (دراسة Hunter Valley)' },
     fly: { status: 'confirmed', en: 'Richards & Moore: face burst and cratering, L = (K²/g)(√m/B)^2.6; K 13.5 soft to 27 hard, up to 37 observed', ar: 'Richards & Moore: انفجار الوجه والقذف من الفوهة، L = (K²/g)(√m/B)^2.6؛ K من 13.5 للّين إلى 27 للصلب، ورُصد حتى 37' },
     clear: { status: 'confirmed', en: 'Clearance factors 4 for people, 2 for equipment: Richards & Moore; Moore & Richards 2005', ar: 'معاملا الإخلاء 4 للأفراد و2 للمعدات: Richards & Moore؛ وMoore & Richards 2005' },
-    lund: { status: 'secondary', en: 'Lundborg maximum range 260 d^⅔ (d in inches)', ar: 'أقصى مدى حسب Lundborg ‏260 d^⅔ (القطر بالبوصة)' },
+    lund: { status: 'secondary', en: 'Lundborg: 4.6 d^⅔ with a free face, 30 d^⅔ for a fully confined charge (d in mm)', ar: 'Lundborg: ‏4.6 d^⅔ مع وجه حر، و30 d^⅔ لشحنة محصورة تماماً (القطر بالمليمتر)' },
+    roth: { status: 'secondary', en: 'Roth 1979 (Gurney): v = 0.44·VOD·√(c/m); needs the VOD of the product', ar: 'Roth 1979 ‏(Gurney): ‏v = 0.44·VOD·√(c/m)؛ يحتاج سرعة انفجار المنتج VOD' },
+    wave: { status: 'assumption', en: 'Vibration waves that arrive together count together (as in Maptek BlastLogic); P-wave speed 4500 m/s unless measured', ar: 'الموجات التي تصل معاً تُجمع معاً (كما في Maptek BlastLogic)؛ سرعة موجة P ‏4500 م/ث ما لم تُقس' },
+    konya: { status: 'confirmed', en: 'Konya & Walter, FHWA-HI-92-001 (1991): burden, spacing, stemming 0.7 B, subdrill 0.3 B', ar: 'Konya & Walter، ‏FHWA-HI-92-001 ‏(1991): البردن والتباعد والحشو 0.7 B والحفر الإضافي 0.3 B' },
+    ash: { status: 'secondary', en: 'Ash ratios in USBM IC 8550 (Pugliese 1972)', ar: 'نسب Ash في USBM IC 8550 ‏(Pugliese 1972)' },
+    jimeno: { status: 'secondary', en: 'López Jimeno (2003) table by rock strength, 65–165 mm holes', ar: 'جدول López Jimeno ‏(2003) حسب مقاومة الصخر، لثقوب 65–165 مم' },
+    ratios: { status: 'secondary', en: 'Usual ranges from blasting guides: burden 25–40 d, stemming 0.7–1.0 B, subdrill 0.2–0.5 B, spacing 1–1.5 B, bench 1.5–4 B', ar: 'المدى المعتاد في أدلة التفجير: البردن 25–40 قطراً، والحشو 0.7–1.0 B، والحفر الإضافي 0.2–0.5 B، والتباعد 1–1.5 B، والمصطبة 1.5–4 B' },
+    deck: { status: 'secondary', en: 'Inert deck between charges: 10–20 hole diameters (training material)', ar: 'الفاصل الخامل بين الشحنات: 10–20 قطر ثقب (مادة تدريبية)' },
     mck: { status: 'secondary', en: 'McKenzie 2018: 10·SDoB^−2.167·d^0.667; scaled-depth definition from a secondary source', ar: 'McKenzie 2018: ‏10·SDoB^−2.167·d^0.667؛ تعريف العمق المقيس من مصدر ثانوي' },
     kuz: { status: 'confirmed', en: 'Kuznetsov mean size with Cunningham strength term; rock factor A = 0.06(RMD + RDI + HF), Cunningham 2005', ar: 'مقاس Kuznetsov المتوسط بحد القوة من Cunningham؛ معامل الصخر A = 0.06(RMD + RDI + HF)، ‏Cunningham 2005' },
     unif: { status: 'confirmed', en: 'Uniformity index: Cunningham 1987', ar: 'معامل الانتظام: Cunningham 1987' },
@@ -45,6 +52,8 @@
   M.shroud = (v, d) => v * v / (2 * G) - G * d * d / (2 * v * v); // highest point above the collar reachable at distance d
   M.v2ToReach = (d, h) => G * (h + Math.sqrt(h * h + d * d)); // smallest v² that reaches a point d away and h above
   M.lundborg = dmm => 260 * Math.pow(dmm / 25.4, 2 / 3);
+  M.lundborgBench = dmm => 4.6 * Math.pow(dmm, 2 / 3); // free face; the figure above is for a fully confined charge
+  M.roth = function (m, burden, rho, vod) { if (!(vod > 0)) return null; const v = 0.44 * vod * Math.sqrt(m / (rho * 1000 * burden * burden)); return v * v / G; }; // ANFO coefficient 0.44, also the higher of the two published
   M.mckenzie = function (dmm, stem, col, kgm) { const mlen = Math.min(col, (dmm >= 100 ? 10 : 8) * dmm / 1000), W = mlen * kgm; if (!(W > 0)) return null; const sdob = (stem + mlen / 2) / Math.cbrt(W); return { sdob, range: 10 * Math.pow(sdob, -2.167) * Math.pow(dmm, 0.667) }; };
   M.FLY_K = { soft: 13.5, hard: 27, max: 37 };
 
@@ -69,6 +78,8 @@
 
   // ---------------------------------------------------------------- explosives. rws null = no published value held: the user must enter it
   M.RWS = { ANFO: 100, 'Packaged emulsion': 84, Emulsion: null, 'Heavy ANFO 50/50': null };
+  M.VOD = { ANFO: null, 'Packaged emulsion': null, Emulsion: null, 'Heavy ANFO 50/50': null }; // m/s, from the product data sheet: used by the Roth flyrock check only
+  M.WATER = { ANFO: false, 'Packaged emulsion': true, Emulsion: true, 'Heavy ANFO 50/50': false }; // may be loaded in a wet hole
   M.ANFO_MJ = 3.7;
   M.MOVE = { eta: [3, 10, 21], swell: 1.36, repose: 38, launch: 15, jitter: 0.2 };
 })(typeof window !== 'undefined' ? window.TM : globalThis.TM);
