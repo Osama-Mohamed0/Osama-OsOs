@@ -133,6 +133,7 @@ The browser edition needs no installation or server. On Windows, double-click `i
 | Blast safety | Drill & Blast → Safety check | Vibration, airblast and flyrock at every protected point with a 95 % range, clearance zones over the terrain, stop / review / go card with sources, PDF. |
 | Blast simulation | Drill & Blast | Fragment-size curve with measured accuracy, hole-by-hole 3D playback with a volume-conserving muckpile, comparison of up to seven designs. |
 | Blast video | Drill & Blast → Blast video | Arabic / English video from the simulation result (Blender 4.2+): firing order, clearance zones, slow motion with a clock, real speed, muckpile, decision, and a last card with the calibration state of every model. |
+| Blast log & calibration | Drill & Blast → Log & calibration | Planned vs fired vs measured for every blast, vibration / airblast laws, rock factor and rock movement fitted from your records, tested on blasts left out of the fit, and a credibility level per model. |
 | Plots | Surfaces & Plots → Plan / section plots (F7) | Plan or section sheets (A3) with grid, title block, scale bar and legend. Digitise on section. SVG/PNG/PDF export. |
 | Report | AI & Reports → Executive report | Summary, QA/QC, resource by class, grade-tonnage, pit-by-pit, schedule, sensitivity, recommendations. Print/PDF, HTML or Markdown. |
 
@@ -166,6 +167,8 @@ js/57d-blast-sim.js   rock movement and volume-conserving muckpile
 js/87a-blast-video.js  blast video: result file, titles and cards, Blender package
 js/87b-blast-video-py.js  generated from blender/build_blast.py by tools/embed-blender.js
 blender/build_blast.py  draws the result file as a video; --verify checks it against the file
+js/57e-blast-calib.js  blast log, site-law fitting, credibility levels, test on 204 real records
+js/92-blast-log-ui.js  blast log and calibration dialogs
 js/91-blast-ui.js     blast dialogs, 3D playback, design comparison
 js/58-underground.js  stope optimiser, tunnels & spiral decline, ring and face-round blasting, OP→UG transition
 js/60-viewport.js     three.js scene, section clipping, picking, sketching
@@ -191,3 +194,9 @@ tools/make-samples.js regenerates samples/ from the demo generator
 - Faults are planes fitted to a string or surface (unbounded). Displacing a solid moves the vertices on the hanging-wall side, so triangles that cross the fault are stretched rather than cut.
 - The stope optimiser is a slice method on the block model (vertical panels following dip through sub-slices), not a full MSO shape optimisation. Ventilation network simulation is not included.
 - The open-pit → underground transition uses the active pit truncated at each RL and values the underground ore at break-even-style costs with a single production rate.
+
+### Data credits
+
+- Vibration test records (`js/57e-blast-calib.js`): Tabosa, de Figueiredo, Torres & Martins, [Waveform-Simulation-PPV](https://github.com/LouisTabosa/Waveform-Simulation-PPV), CC BY 4.0. Distances, charges and the largest velocity component were taken from the field data and rounded.
+- Fragmentation test blasts (`js/57c-blast-frag.js`): Hudaverdi, Kulatilake & Kuzu (2010), doi:10.1002/nag.957.
+- Regression example (`tests/osmre_bivdep_example.csv`): OSMRE, BIVDEP 2.0 documentation (2019).

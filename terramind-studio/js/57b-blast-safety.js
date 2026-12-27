@@ -31,19 +31,26 @@
     if (!d.length) return null; d.sort((a, b) => a - b); return { min: d[0], median: d[d.length >> 1], max: d[d.length - 1] };
   };
 
+  // Ratio of the 95 % bound to the best estimate. A law fitted from site records also carries the uncertainty of the fit (few readings → wider bound)
+  S.lawFactor = (law, sd) => Math.pow(10, law.sxx > 0 && law.n > 2 ? TM.BlastCal.width({ n: law.n, s: law.sigma, xm: law.xm, sxx: law.sxx }, Math.log10(sd)) : M.Z95 * law.sigma);
+  S.lawOutside = (law, sd) => !!law.sd && (sd < law.sd[0] * 0.99 || sd > law.sd[1] * 1.01);
+  // 0 published constants · 1 from at least 3 blasts · 2 from at least 20 readings
+  S.lawLevel = law => { const n = +law.n || 0, b = law.blasts == null ? (n >= 20 ? 3 : n >= 6 ? 3 : 0) : law.blasts; return b < 3 || n < 6 ? 0 : n >= 20 ? 2 : 1; };
+
   // ---------------------------------------------------------------- vibration: worst 8 ms window for this point (its own charge and its own nearest hole)
   S.ppvAt = function (rec, pt, law) {
     const s = rec.holes.filter(h => h.charge > 0).sort((a, b) => a.delay - b.delay); if (!s.length) return null; const D = s.map(h => Math.hypot(h.x - pt.x, h.y - pt.y, h.z - pt.z)); let i = 0, kg = 0, best = null, near = Infinity;
     for (let j = 0; j < s.length; j++) { kg += s[j].charge; near = Math.min(near, D[j]); while (s[j].delay - s[i].delay >= B.WINDOW_MS - 1e-6) kg -= s[i++].charge; let d = Infinity; for (let k = i; k <= j; k++) if (D[k] < d) d = D[k]; const v = M.ppv(d, kg, law.K, law.B); if (!best || v > best.p50) best = { p50: v, D: d, W: kg, t0: s[i].delay }; }
     const col = s.reduce((a, h) => Math.max(a, h.length - (h.stemming || 0)), 0); if (near <= col) return { refused: true, near, D: best.D, W: best.W }; // the law treats the charge as a point: meaningless closer than the charge is long
-    best.p95 = best.p50 * Math.pow(10, M.Z95 * law.sigma); best.near = near; return best;
+    best.p95 = best.p50 * S.lawFactor(law, best.D / Math.sqrt(best.W)); best.out = S.lawOutside(law, best.D / Math.sqrt(best.W)); best.near = near; return best;
   };
   // Largest charge per 8 ms that keeps the 95 % value inside the limit
-  S.allowCharge = (D, limit, law) => M.chargeFor(D, limit / Math.pow(10, M.Z95 * law.sigma), law.K, law.B);
+  S.allowCharge = function (D, limit, law) { if (!(law.sxx > 0)) return M.chargeFor(D, limit / Math.pow(10, M.Z95 * law.sigma), law.K, law.B); let lo = -4, hi = 7; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2, W = Math.pow(10, m); if (M.ppv(D, W, law.K, law.B) * S.lawFactor(law, D / Math.sqrt(W)) > limit) hi = m; else lo = m; } return Math.pow(10, lo); };
 
   // ---------------------------------------------------------------- airblast
-  S.airAt = function (rec, pt, F, v) {
+  S.airAt = function (rec, pt, F, v, site) {
     const W = rec.summary.mic.kg, D = v.near, front = (pt.x - F.c[0]) * F.n[0] + (pt.y - F.c[1]) * F.n[1] > 0; if (!(W > 0)) return null;
+    const al = site && site.air.law; if (al) { const sd = M.airSD(D, W), db = al.a + al.b * Math.log10(sd); return { eq: 'site', db, p95: db + TM.BlastCal.width(al, Math.log10(sd)), sd, inRange: !S.lawOutside(al, sd) }; }
     const c = ['all', front ? 'front' : 'behind'].map(k => Object.assign({ eq: k }, M.airblast(D, W, k))).map(r => Object.assign(r, { p95: r.db + M.Z95 * r.se })); return c.sort((a, b) => b.p95 - a.p95)[0];
   };
 
@@ -76,8 +83,6 @@
     }
     return { pts, max };
   };
-  // Distance from the blast at which the 95 % vibration falls to `limit`
-  S.vibRadius = (rec, limit, law) => { const w = rec.summary.mic.kg; return w > 0 ? Math.sqrt(w) * Math.pow(law.K * Math.pow(10, M.Z95 * law.sigma) / limit, 1 / law.B) : 0; };
 
   // ---------------------------------------------------------------- everything together
   S.run = function (rec, site) {
@@ -100,7 +105,7 @@
         else if (v) add('warn', 'ppv', `${nm}: vibration ${f0(v.p50, 1)} – ${f0(v.p95, 1)} mm/s, but no limit was entered for it.`, `${nm}: الاهتزاز ${f0(v.p50, 1)} – ${f0(v.p95, 1)} مم/ث، ولم يُدخل له حد.`, { pt: nm });
       }
       if (open && v && !v.refused && (pt.type === 'house' || pt.type === 'heritage')) {
-        const a = S.airAt(rec, pt, F, v), al = +pt.airLimit > 0 ? +pt.airLimit : M.AIR_LIMIT, up = site.air.inversion ? 20 : 0; r.air = Object.assign(a, { limit: al, up }); const t = `${f0(a.db + up)} – ${f0(a.p95 + up)}`;
+        const a = S.airAt(rec, pt, F, v, site), al = +pt.airLimit > 0 ? +pt.airLimit : M.AIR_LIMIT, up = site.air.inversion ? 20 : 0; r.air = Object.assign(a, { limit: al, up }); const t = `${f0(a.db + up)} – ${f0(a.p95 + up)}`;
         const note = a.inRange ? ['', ''] : [' The distance is outside the measured range of the equation.', ' المسافة خارج مدى قياسات المعادلة.'];
         if (a.db + up > al) add('stop', 'air', `${nm}: airblast ${t} dB, limit ${f0(al)}.${note[0]}`, `${nm}: ضغط الهواء ${t} ديسيبل والحد ${f0(al)}.${note[1]}`, { pt: nm }); else if (a.p95 + up > al) add('warn', 'air', `${nm}: airblast ${t} dB may pass the ${f0(al)} limit.${note[0]}`, `${nm}: ضغط الهواء ${t} ديسيبل وقد يتجاوز الحد ${f0(al)}.${note[1]}`, { pt: nm }); else add(a.inRange ? 'ok' : 'warn', 'air', `${nm}: airblast ${t} dB, inside the ${f0(al)} limit.${note[0]}`, `${nm}: ضغط الهواء ${t} ديسيبل، داخل الحد ${f0(al)}.${note[1]}`, { pt: nm });
       }
@@ -120,9 +125,10 @@
     if (fb && fb.median > B0 * 1.5) add('warn', 'front', `By the survey, the crest is ${f0(fb.median, 1)} m in front of the first row (design burden ${f0(B0, 1)} m): the front rock may not move, raising vibration and flyrock from the collars.`, `حسب المسح، حافة المصطبة على بعد ${f0(fb.median, 1)} م أمام الصف الأول (بردن التصميم ${f0(B0, 1)} م): قد لا يتحرك الصخر الأمامي فيزيد الاهتزاز والتطاير من فوهات الثقوب.`);
     const rl = rec.summary.relief; if (rl && rl.early) add('stop', 'relief', `${rl.early} holes fire before the rock ahead of them has moved: high vibration and flyrock risk.`, `${rl.early} ثقب ينفجر قبل أن يتحرك الصخر أمامه: خطر اهتزاز وتطاير مرتفع.`); else if (rl && rl.short) add('warn', 'relief', `${rl.short} holes have under 3 ms per metre of burden relief.`, `${rl.short} ثقب تحريره أقل من 3 مللي ثانية لكل متر بردن.`);
     if (site.air.inversion && open) add('warn', 'weather', 'Temperature inversion or low cloud: 20 dB were added to airblast. Postpone if you can.', 'انعكاس حراري أو سحب منخفضة: أُضيف 20 ديسيبل لضغط الهواء. أجّل التفجير إن أمكن.');
-    const cal = +law.n >= 1; if (!cal) add('warn', 'cal', 'Vibration uses general published constants, not your site. Treat the numbers as a first estimate until records from your blasts are fitted.', 'الاهتزاز محسوب بثوابت منشورة عامة وليست لموقعك. اعتبر الأرقام تقديراً أولياً حتى تُعاير بسجلات من تفجيراتك.');
+    const lvl = S.lawLevel(law), cal = lvl >= 2; if (pts.some(p => p.ppv && p.ppv.out)) add('warn', 'range', 'Some points are outside the scaled distances of the site readings: the fitted law is extrapolated there.', 'بعض النقاط خارج مدى المسافات المقيسة في قراءات الموقع: القانون المُعاير مستعمل خارج مداه هناك.');
+    if (lvl === 1) add('warn', 'cal', `Vibration uses a preliminary site law (${law.n} readings). At least 20 are needed before relying on it.`, `الاهتزاز محسوب بقانون موقع مبدئي (${law.n} قراءة). يلزم 20 قراءة على الأقل قبل الاعتماد عليه.`); else if (!cal) add('warn', 'cal', 'Vibration uses general published constants, not your site. Treat the numbers as a first estimate until records from your blasts are fitted.', 'الاهتزاز محسوب بثوابت منشورة عامة وليست لموقعك. اعتبر الأرقام تقديراً أولياً حتى تُعاير بسجلات من تفجيراتك.');
     const rank = { stop: 3, warn: 2, info: 1, ok: 0 }; items.sort((a, b) => rank[b.level] - rank[a.level]); const worst = items.reduce((a, i) => Math.max(a, rank[i.level]), 0);
-    return { v: 1, decision: worst === 3 ? 'stop' : worst === 2 ? 'review' : 'go', items, points: pts, fly, terrain: { used: T.used, why: T.why }, calibrated: cal, level: cal ? 1 : 0, frame: F, frontBurden: fb };
+    return { v: 1, decision: worst === 3 ? 'stop' : worst === 2 ? 'review' : 'go', items, points: pts, fly, terrain: { used: T.used, why: T.why }, calibrated: cal, level: lvl, frame: F, frontBurden: fb };
   };
   S.DECISION = { stop: ['Do not fire this design', 'لا تنفّذ هذا التصميم', 'crit'], review: ['Review before firing', 'راجع قبل التنفيذ', 'warn'], go: ['Within all entered limits', 'ضمن كل الحدود المدخلة', 'ok'] };
 })(typeof window !== 'undefined' ? window.TM : globalThis.TM);

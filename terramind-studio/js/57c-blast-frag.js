@@ -29,7 +29,7 @@
       } g.c++; tot++;
     }
     if (!tot) return { refused: L('No charged holes.', 'لا توجد ثقوب مشحونة.') }; if (dead) notes.push(L(`${dead} uncharged holes are left out.`, `استُبعد ${dead} ثقب غير مشحون.`)); const G = [...memo.values()], n = G.reduce((a, g) => a + g.n * g.c, 0) / tot; if (n < 0.7 || n > 2.2) notes.push(L(`Uniformity ${n.toFixed(2)} is outside the usual 0.7–2.2.`, `معامل الانتظام ${n.toFixed(2)} خارج المدى المعتاد 0.7–2.2.`));
-    const cal = f.mode === 'direct' && +f.n >= 1, val = F.validate(), s = cal ? val.site.sigma : val.cross.sigma;
+    const cal = f.mode === 'direct' && +f.n >= 1, val = F.validate(), s = cal ? (+f.half > 0 ? Math.max(0.05, f.half / M.Z95) : val.site.sigma) : val.cross.sigma;
     // k multiplies the mean size: 1 = best estimate, exp(±1.645 s) = 90 % band from the measured error of the equation
     const pass = (x, k = 1) => G.reduce((a, g) => { const xm = Math.min(g.x * k, 0.95 * xmax); return a + g.c * F.passing(x, xm, xmax, F.bOf(g.n, Math.min(xm, 0.8 * xmax), xmax)); }, 0) / tot;
     const size = (P, k = 1) => { let a = 1e-4, b = xmax; for (let i = 0; i < 50; i++) { const m = Math.sqrt(a * b); if (pass(m, k) < P) a = m; else b = m; } return b; };

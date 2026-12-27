@@ -74,7 +74,7 @@
   };
   S.world = (r, u, w) => [r.frame.c[0] + u * r.frame.u[0] + w * r.frame.n[0], r.frame.c[1] + u * r.frame.u[1] + w * r.frame.n[1]];
   // Best estimate with the published low and high share of energy as its range
-  S.range = function (rec, site) { const lo = S.run(rec, site, { eta: M.MOVE.eta[0] }), hi = S.run(rec, site, { eta: M.MOVE.eta[2] }); return lo.refused ? null : { lo: lo.throw95, hi: hi.throw95 }; };
+  S.range = function (rec, site) { const mv = (site || TM.BlastSafety.site()).move, lo = S.run(rec, site, { eta: mv.n >= 3 && mv.lo ? mv.lo : M.MOVE.eta[0] }), hi = S.run(rec, site, { eta: mv.n >= 3 && mv.hi ? mv.hi : M.MOVE.eta[2] }); return lo.refused ? null : { lo: lo.throw95, hi: hi.throw95 }; };
 
   // One summary for the AI copilot, the report and any other reader
   TM.WF.blastCheck = function () {
