@@ -136,7 +136,7 @@
   // Ore/waste inside a pit design from the block model at the current cut-off
   D.reserve = function (design, cog = TM.P.settings.cutoff) {
     const bm = TM.P.bm; if (!bm) return null; const d = bm.def, Q = TM.Quality && TM.Quality.on() ? TM.Quality.assign(bm) : null; let ore = 0, metal = 0; if (Q) cog = TM.Mine.cutoffs().operating;
-    for (let id = 0; id < bm.N; id++) { const g = Q ? (Q.k[id] ? Q.val[id] : NaN) : bm.grade[id]; if (!(g >= cog)) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy, zc = d.z0 + (k + .5) * d.dz; const f = D.zAt(design, x, y); if (!(zc > f)) continue; let t = TM.Est.blockTonnes(bm, id), m = t * g; if (Q) { t = TM.Mine.deliver(t, 0)[0]; m = t * g; } else if (bm.partial) [t, m] = TM.Mine.deliver(t, m); if (m / t < cog) continue; ore += t; metal += m; }
+    for (let id = 0; id < bm.N; id++) { const g = Q ? (Q.k[id] ? Q.val[id] : NaN) : bm.grade[id]; if (!(g >= cog)) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy, zc = d.z0 + (k + .5) * d.dz; const f = D.zAt(design, x, y); if (!(zc > f)) continue; let t = TM.Est.blockTonnes(bm, id), m = t * g; if (Q) { t = TM.Mine.deliver(t * Q.share[id], 0)[0]; m = t * g; } else if (bm.partial) [t, m] = TM.Mine.deliver(t, m); if (m / t < cog) continue; ore += t; metal += m; }
     const rock = design.stats.tonnes; return { cutoff: cog, ore, grade: ore ? metal / ore : 0, oz: metal / 31.1035, waste: Math.max(0, rock - ore), sr: ore ? Math.max(0, rock - ore) / ore : null };
   };
   // Design surface → TIN (decimated) for display/export

@@ -46,6 +46,10 @@ The browser edition needs no installation or server. On Windows, double-click `i
      - «اقترح 3 آبار تكميلية»
      - «مقطع شمالي عند 8300»
 
+## الجديد في 1.13.1
+- **محاكاة مشروطة للجودات**: 24 نسخة متكافئة تحفظ التباين الحقيقي، فلا يُنقص التقدير أجود المنتجات. تعمل تلقائياً بعد التقدير عند بيع عدة منتجات.
+- **فاقد موضع العرق في الغرف**: يُقدَّر من خطأ توقع كل بئر من جيرانه ويُخصم من الحمولة والتركيز.
+
 ## الجديد في 1.13
 - **المنتجات والجودات** (نموذج البلوكات): عدة منتجات لكل منها حدود دنيا وعليا لأي تحليل، وسعر ونسبة إنتاج وتعديل سعر. تُقدَّر كل التحاليل، ويذهب كل بلوك إلى المنتج الأعلى ربحاً بعد التخفيف. يناسب الكاولين والفحم والفوسفات والسيليكا.
 - **التعدين الشريطي** للطبقات المسطحة: يجرّب ثمانية اتجاهات تقدم وعرضين للشريحة، ويختار الأعلى قيمة.
@@ -185,6 +189,7 @@ js/53-geotech.js      Hoek–Brown strength and Bishop slope stability
 js/54-fleet.js        haulage cycle, fleet and mining cost
 js/94-mine-ui.js      windows of the four tools above
 js/48-quality.js      products with several quality limits, best product per block, dilution quality
+js/49-simulate.js     conditional simulation of all assays together
 js/56a-water.js       transient groundwater inflow, drawdown, storm water, pumps, wells
 js/56b-closure.js     closure cost, pit lake, acid-base accounting, emissions, noise
 js/58a-ug-plan.js     lode-following stopes, room and pillar, underground schedule, ventilation
@@ -231,7 +236,7 @@ tools/make-samples.js regenerates samples/ from the demo generator
 - The stope optimiser is a slice method on the block model (vertical panels following dip through sub-slices), not a full MSO shape optimisation. The ventilation tool sizes the main fan only; it does not simulate the air network.
 - Groundwater is one layer with uniform permeability (plus an optional weathered zone). It does not model faults that carry water, several aquifers or water chemistry.
 - Closure rates, machine sound levels and emission factors are starting values to be replaced by local quotes and measurements.
-- Tonnes of each product are less certain than total tonnes: estimates are smoother than the rock, so the best product is usually understated.
+- The split between products assumes every block is sampled before mining. Without that grade control the best product will be less than planned.
 - The open-pit → underground transition uses the active pit truncated at each RL and values the underground ore at break-even-style costs with a single production rate.
 
 ### Data credits
