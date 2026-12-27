@@ -8,14 +8,17 @@
   // spec is sold per tonne of product = ore tonnes × yield; grade only decides whether a tonne is saleable).
   M.industrial = (s = TM.P.settings) => s.commodity === 'industrial';
   M.econ = function (s = TM.P.settings) {
+    if (TM.Quality && TM.Quality.on(s)) return { products: true, netPrice: 1, marginalCOG: s.procCost + s.gaCost, breakevenCOG: s.procCost + s.gaCost + s.mineCost }; // the "grade" of a block is then its net value per tonne
     if (M.industrial(s)) { const valueT = (s.priceT || 0) * (1 - (s.royaltyPct || 0) / 100) * (s.yieldPct != null ? s.yieldPct : 100) / 100 - (s.sellCostT || 0); const spec = s.spec != null ? s.spec : s.cutoff; return { industrial: true, valueT, netPrice: spec > 0 ? valueT / spec : 0, marginalCOG: valueT > s.procCost + s.gaCost ? spec : Infinity, breakevenCOG: valueT > s.procCost + s.gaCost + s.mineCost ? spec : Infinity }; }
     const netPrice = (s.price * (1 - (s.royaltyPct || 0) / 100) - s.sellCost) * s.recovery / 100 / 31.1035; // $ per (g/t × t), after royalty
     return { netPrice, marginalCOG: (s.procCost + s.gaCost) / netPrice, breakevenCOG: (s.procCost + s.gaCost + s.mineCost) / netPrice };
   };
   // Revenue per tonne processed for a block/parcel of grade g (before processing and mining costs)
-  M.valueT = function (g, s = TM.P.settings, e = M.econ(s), rf = 1) { if (e.industrial) return g >= (s.spec != null ? s.spec : s.cutoff) ? e.valueT * rf : 0; return g * e.netPrice * rf; };
+  // Units of the plan. Gold: g/t and koz. Products: $/t (net value of the ore) and kt of product
+  M.words = (s = TM.P.settings) => { const p = !!TM.Quality && TM.Quality.on(s), t = p || M.industrial(s), gu = s.gradeUnit || 'g/t'; return { products: p, g: p ? '$/t' : gu, ga: p ? '$/طن' : gu === 'g/t' ? 'غ/طن' : gu, u: t ? 'kt' : 'koz', one: t ? 't' : 'oz', oneAr: t ? 'طن منتج' : 'أونصة' }; };
+  M.valueT = function (g, s = TM.P.settings, e = M.econ(s), rf = 1) { if (e.products) return g * rf; if (e.industrial) return g >= (s.spec != null ? s.spec : s.cutoff) ? e.valueT * rf : 0; return g * e.netPrice * rf; };
   // Revenue of processed material: gold → recovered oz × (price − selling); industrial → product tonnes × net price
-  M.revenue = function (feedT, metal, s = TM.P.settings, pf = 1) { const roy = (s.royaltyPct || 0) / 100; if (M.industrial(s)) { const prod = feedT * (s.yieldPct != null ? s.yieldPct : 100) / 100, gross = prod * (s.priceT || 0) * pf; return { units: prod, revenue: gross * (1 - roy) - prod * (s.sellCostT || 0), royalty: gross * roy }; } const oz = metal / 31.1035 * s.recovery / 100, gross = oz * s.price * pf; return { units: oz, revenue: gross * (1 - roy) - oz * s.sellCost, royalty: gross * roy }; };
+  M.revenue = function (feedT, metal, s = TM.P.settings, pf = 1, ratio = null) { if (TM.Quality && TM.Quality.on(s)) { const g = ratio ? metal * ratio.gross : metal, roy = (s.royaltyPct || 0) / 100; return { units: ratio ? metal * ratio.units : 0, revenue: metal + (pf - 1) * g, royalty: g * pf * roy / (1 - roy) }; } const roy = (s.royaltyPct || 0) / 100; if (M.industrial(s)) { const prod = feedT * (s.yieldPct != null ? s.yieldPct : 100) / 100, gross = prod * (s.priceT || 0) * pf; return { units: prod, revenue: gross * (1 - roy) - prod * (s.sellCostT || 0), royalty: gross * roy }; } const oz = metal / 31.1035 * s.recovery / 100, gross = oz * s.price * pf; return { units: oz, revenue: gross * (1 - roy) - oz * s.sellCost, royalty: gross * roy }; };
   // Ore actually delivered from an ore volume narrower than the mining block: planned loss, then dilution with waste of zero grade
   M.deliver = (t, m, s = TM.P.settings) => { const r = (s.oreRec > 0 ? s.oreRec : 100) / 100, d = 1 + Math.max(0, s.dilution || 0) / 100; return [t * r * d, m * r]; };
   // Mining cost per tonne at a depth below the surface
@@ -52,20 +55,20 @@
 
   // ---------------------------------------------------------------- material classes and bench-by-bench pushback scheduling
   // ore = grade ≥ operating cut-off (settings.cutoff) → mill; low grade = marginal cut-off ≤ grade < operating cut-off → stockpile; rest = waste
-  M.cutoffs = function (s = TM.P.settings) { const marg = M.econ(s).marginalCOG, op = Math.max(0, +s.cutoff || 0); return { marginal: marg, operating: op, lgFrom: op > marg ? marg : Infinity }; };
+  M.cutoffs = function (s = TM.P.settings) { if (TM.Quality && TM.Quality.on(s)) { const m = s.procCost + s.gaCost; return { marginal: m, operating: m, lgFrom: Infinity }; } const marg = M.econ(s).marginalCOG, op = Math.max(0, +s.cutoff || 0); return { marginal: marg, operating: op, lgFrom: op > marg ? marg : Infinity }; };
   // One pass over the regularised model: tonnes and metal per (shell, bench) for each material class
   M.panelTable = function (lg, shellOf, s = TM.P.settings) {
-    const c = M.cutoffs(s), key = [c.operating, c.lgFrom, lg.N, s.dilution, s.oreRec, s.mineCost, s.mineInc].join('|');
+    const c = M.cutoffs(s), key = [c.operating, c.lgFrom, lg.N, s.dilution, s.oreRec, s.mineCost, s.mineInc, s.commodity].join('|');
     if (lg._rtPT && lg._rtPT.key === key && lg._rtPT.shellOf === shellOf) return lg._rtPT;
     let nSh = 0; for (let id = 0; id < lg.N; id++) if (shellOf[id] > nSh) nSh = shellOf[id];
-    const nz = lg.nz, sz = nSh * nz, ore = new Float64Array(sz), oreM = new Float64Array(sz), low = new Float64Array(sz), lowM = new Float64Array(sz), waste = new Float64Array(sz), mc = new Float64Array(sz), plane = lg.nx * lg.ny;
-    for (let id = 0; id < lg.N; id++) { const sh = shellOf[id]; if (!sh) continue; const t = lg.T[id]; if (!(t > 0)) continue; const [ot, om] = M.cellOre(lg, id, s), g = ot > 0 ? om / ot : 0, k = Math.floor(id / plane), q = (sh - 1) * nz + k; if (g >= c.operating) { ore[q] += ot; oreM[q] += om; waste[q] += t - ot; } else if (g >= c.lgFrom) { low[q] += ot; lowM[q] += om; waste[q] += t - ot; } else waste[q] += t; mc[q] += t * M.cellCost(lg, id, s); }
-    return (lg._rtPT = { key, shellOf, nSh, nz, ore, oreM, low, lowM, waste, mc });
+    const nz = lg.nz, sz = nSh * nz, ore = new Float64Array(sz), oreM = new Float64Array(sz), low = new Float64Array(sz), lowM = new Float64Array(sz), waste = new Float64Array(sz), mc = new Float64Array(sz), plane = lg.nx * lg.ny, X = lg.X ? lg.X.map(() => new Float64Array(sz)) : null, xr = (s.oreRec > 0 ? s.oreRec : 100) / 100;
+    for (let id = 0; id < lg.N; id++) { const sh = shellOf[id]; if (!sh) continue; const t = lg.T[id]; if (!(t > 0)) continue; const [ot, om] = M.cellOre(lg, id, s), g = ot > 0 ? om / ot : 0, k = Math.floor(id / plane), q = (sh - 1) * nz + k; if (g >= c.operating && ot > 0) { ore[q] += ot; oreM[q] += om; waste[q] += t - ot; if (X) for (let i = 0; i < X.length; i++) X[i][q] += lg.X[i][id] * xr; } else if (g >= c.lgFrom) { low[q] += ot; lowM[q] += om; waste[q] += t - ot; } else waste[q] += t; mc[q] += t * M.cellCost(lg, id, s); }
+    return (lg._rtPT = { key, shellOf, nSh, nz, ore, oreM, low, lowM, waste, mc, X });
   };
   // Pushbacks for shells 1..upTo+1. merge=true → a single pushback (the whole pit mined bench by bench from the top).
   M.panels = function (lg, shellOf, upTo, { merge = false } = {}) {
     const T = M.panelTable(lg, shellOf), out = []; const last = Math.min(upTo + 1, T.nSh);
-    const bench = (shs, k) => { const b = { k, rl: lg.zBot + k * lg.benchH, ore: 0, oreM: 0, low: 0, lowM: 0, waste: 0, mc: 0 }; for (const sh of shs) { const q = (sh - 1) * T.nz + k; b.ore += T.ore[q]; b.oreM += T.oreM[q]; b.low += T.low[q]; b.lowM += T.lowM[q]; b.waste += T.waste[q]; b.mc += T.mc[q]; } return b; };
+    const bench = (shs, k) => { const b = { k, rl: lg.zBot + k * lg.benchH, ore: 0, oreM: 0, low: 0, lowM: 0, waste: 0, mc: 0 }; for (const sh of shs) { const q = (sh - 1) * T.nz + k; b.ore += T.ore[q]; b.oreM += T.oreM[q]; b.low += T.low[q]; b.lowM += T.lowM[q]; b.waste += T.waste[q]; b.mc += T.mc[q]; if (T.X) { if (!b.x) b.x = new Array(T.X.length).fill(0); for (let i = 0; i < b.x.length; i++) b.x[i] += T.X[i][q]; } } return b; };
     const groups = merge ? [Array.from({ length: last }, (_, i) => i + 1)] : Array.from({ length: last }, (_, i) => [i + 1]);
     for (const shs of groups) { const pb = []; for (let k = T.nz - 1; k >= 0; k--) { const b = bench(shs, k); if (b.ore + b.low + b.waste > 1e-6) pb.push(b); } if (pb.length) out.push(pb); }
     return out;
@@ -74,11 +77,18 @@
   // rock: Map(bench RL → {t, mc}) of everything between the surface and the design. The block model covers only the ground near the ore, so waste is taken from the design itself, never from the model.
   // phase(x, y, z) → 1, 2, …: with it the design is mined in pushbacks and the keys of `rock` are 'phase|RL'
   M.panelsFromBM = function (bm, floorAt, benchH, s = TM.P.settings, rock = null, phase = null) {
-    const c = M.cutoffs(s), d = bm.def, rows = new Map(), row = (ph, rl) => { const k = ph + '|' + rl; let b = rows.get(k); if (!b) rows.set(k, b = { ph, rl, ore: 0, oreM: 0, low: 0, lowM: 0, waste: 0, mc: 0 }); return b; };
-    for (let id = 0; id < bm.N; id++) { if (!bm.frac[id]) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy, z = d.z0 + (k + .5) * d.dz; const f = floorAt(x, y); if (!(z > f)) continue; let t = TM.Est.blockTonnes(bm, id), g = isFinite(bm.grade[id]) ? bm.grade[id] : 0; const b = row(phase ? phase(x, y, z) : 1, Math.floor(z / benchH) * benchH); if (!rock) b.mc += t * M.mineCostAt(TM.topoZ(x, y) - z, s); if (g > 0 && bm.partial) { const q = M.deliver(t, t * g, s); if (!rock) b.waste += t - q[0]; t = q[0]; g = q[1] / q[0]; } if (g >= c.operating) { b.ore += t; b.oreM += t * g; } else if (g >= c.lgFrom) { b.low += t; b.lowM += t * g; } else if (!rock) b.waste += t; }
+    const Q = TM.Quality && TM.Quality.on(s) ? TM.Quality.assign(bm, s) : null, xb = Q && new Float64Array(Q.nx), c = M.cutoffs(s), d = bm.def, rows = new Map(), row = (ph, rl) => { const k = ph + '|' + rl; let b = rows.get(k); if (!b) rows.set(k, b = { ph, rl, ore: 0, oreM: 0, low: 0, lowM: 0, waste: 0, mc: 0 }); return b; };
+    for (let id = 0; id < bm.N; id++) { if (!bm.frac[id]) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy, z = d.z0 + (k + .5) * d.dz; const f = floorAt(x, y); if (!(z > f)) continue; let t = TM.Est.blockTonnes(bm, id), g = Q ? (Q.k[id] ? Q.val[id] : 0) : isFinite(bm.grade[id]) ? bm.grade[id] : 0; const b = row(phase ? phase(x, y, z) : 1, Math.floor(z / benchH) * benchH); if (!rock) b.mc += t * M.mineCostAt(TM.topoZ(x, y) - z, s); if (Q && Q.k[id]) { const q = M.deliver(t, 0, s)[0]; if (!rock) b.waste += t - q; t = q; if (g >= c.operating) { if (!b.x) b.x = new Array(Q.nx).fill(0); Q.x(id, xb); for (let i = 0; i < Q.nx; i++) b.x[i] += t * xb[i]; } } else if (g > 0 && bm.partial) { const q = M.deliver(t, t * g, s); if (!rock) b.waste += t - q[0]; t = q[0]; g = q[1] / q[0]; } if (g >= c.operating && (!Q || Q.k[id])) { b.ore += t; b.oreM += t * g; } else if (g >= c.lgFrom) { b.low += t; b.lowM += t * g; } else if (!rock) b.waste += t; }
     if (rock) { const seen = new Set(); rock.forEach((q, key) => { const [ph, rl] = phase ? key.split('|').map(Number) : [1, key], b = row(ph, rl); seen.add(b); b.waste = q.t - b.ore - b.low; b.mc = q.mc; }); rows.forEach(b => { if (!seen.has(b)) { b.waste = -(b.ore + b.low); b.mc = 0; } }); // ore of a block that straddles a phase or bench edge: its rock is counted next door, so the balance is settled within the bench
       const by = new Map(); rows.forEach(b => { (by.get(b.rl) || by.set(b.rl, []).get(b.rl)).push(b); }); by.forEach(a => { let owe = 0; for (const b of a) if (b.waste < 0) { owe -= b.waste; b.waste = 0; } for (const b of a.sort((p, q) => q.waste - p.waste)) { const t = Math.min(owe, b.waste); b.waste -= t; owe -= t; } }); rows.forEach(b => { if (!(b.mc > 0)) b.mc = (b.ore + b.low + b.waste) * s.mineCost; }); }
     const out = []; rows.forEach(b => { if (b.ore + b.low + b.waste > 1e-6) (out[b.ph - 1] || (out[b.ph - 1] = [])).push(b); }); return out.filter(Boolean).map(a => a.sort((p, q) => q.rl - p.rl));
+  };
+  // Flat layers are mined in strips that advance across the pit, each to its full depth; upper benches lead the lower ones by the working slope. az: direction of advance
+  M.strips = function (parcels, az, width, slope, topo) { const u = [Math.sin(az * TM.D2R), Math.cos(az * TM.D2R)], c = 1 / Math.tan(slope * TM.D2R), pos = (x, y, z) => x * u[0] + y * u[1] + Math.max(0, topo(x, y) - z) * c; let lo = Infinity; for (const p of parcels) lo = Math.min(lo, pos(p[0], p[1], p[2])); return (x, y, z) => Math.max(1, Math.floor((pos(x, y, z) - lo) / width) + 1); };
+  // Best sequence for flat layers: eight directions of advance and two strip widths against the ordinary pushbacks; the most valuable is kept
+  M.stripPlan = function (bm, a, s, o, base) {
+    const D = TM.P.design; if (!D || a.kind !== 'design') return base; const parcels = TM.Design.rockParcels(D, s.benchH, s), topo = (x, y) => { const t = TM.topoZ(x, y); return isFinite(t) ? t : 0; }; let ext = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of parcels) ext = [Math.min(ext[0], p[0]), Math.min(ext[1], p[1]), Math.max(ext[2], p[0]), Math.max(ext[3], p[1])]; const long = Math.max(ext[2] - ext[0], ext[3] - ext[1]); let best = base; const dirs = o.stripAz != null ? [o.stripAz] : [0, 45, 90, 135, 180, 225, 270, 315], wid = o.stripW ? [o.stripW] : [Math.max(40, long / 16), Math.max(40, long / 28)];
+    for (const az of dirs) for (const w of wid) { const ph = M.strips(parcels, az, w, Math.min(s.slope, 45), topo), rock = new Map(); for (const p of parcels) { const k = ph(p[0], p[1], p[2]) + '|' + p[3], q = rock.get(k) || { t: 0, mc: 0 }; q.t += p[4]; q.mc += p[5]; rock.set(k, q); } const pb = M.panelsFromBM(bm, a.floorAt, s.benchH, s, rock, ph), r = M.scheduleP(pb, s, o); if (!best || r.npv > best.npv) { best = r; best.strips = { az, width: Math.round(w), n: pb.length, backfill: pb.slice(3).reduce((q, b) => q + b.reduce((e, v) => e + v.waste, 0), 0) }; } } return best;
   };
   // Phases of a design: up to n groups of the optimised shells holding similar amounts of ore. A point belongs to the first group whose shell contains it; the rest of the design is the last phase.
   M.phases = function (pit, n, s = TM.P.settings) {
@@ -89,9 +99,10 @@
   // Low-grade goes to a stockpile that is reclaimed whenever the mill has spare capacity and after mining ends.
   M.scheduleP = function (pushbacks, s = TM.P.settings, o = {}) {
     const pf = o.priceF || 1, cf = o.costF || 1, rec = s.recovery / 100, rh = s.rehandle != null ? s.rehandle : 1, useLG = s.processLG !== false;
-    const q = []; pushbacks.forEach((pb, pi) => pb.forEach(b => { const t = b.ore + b.low + b.waste; q.push(Object.assign({ pb: pi + 1 }, b, { uc: b.mc > 0 && t > 0 ? b.mc / t : s.mineCost })); }));
+    let ratio = null, nX = 0; if (TM.Quality && TM.Quality.on(s)) { let m = 0, g = 0, u = 0; const P = (s.products || []).length; for (const pb of pushbacks) for (const b of pb) { m += b.oreM; if (b.x) { nX = b.x.length; g += b.x[0]; for (let i = 1; i <= P; i++) u += b.x[i]; } } ratio = m > 0 ? { gross: g / m, units: u / m } : { gross: 1, units: 0 }; }
+    const q = []; pushbacks.forEach((pb, pi) => pb.forEach(b => { const t = b.ore + b.low + b.waste; q.push(Object.assign({ pb: pi + 1 }, b, b.x ? { x: b.x.slice() } : null, { uc: b.mc > 0 && t > 0 ? b.mc / t : s.mineCost })); }));
     const years = [], stock = { t: 0, m: 0 }, hs = { t: 0, m: 0 }; let qi = 0; // hs: mill-grade ore uncovered early by pre-stripping the next pushback
-    const dig = (c, f, yr) => { const tot = c.ore + c.low + c.waste; yr.ore += c.ore * f; yr.oreM += c.oreM * f; yr.low += c.low * f; yr.waste += c.waste * f; stock.t += c.low * f; stock.m += c.lowM * f; yr.mineC += tot * f * c.uc; yr.rlT += tot * f * c.rl; yr.pushbacks.add(c.pb); yr.rlFrom = Math.max(yr.rlFrom, c.rl); yr.rlTo = Math.min(yr.rlTo, c.rl); for (const k of ['ore', 'oreM', 'low', 'lowM', 'waste']) c[k] -= c[k] * f; return tot * f; };
+    const dig = (c, f, yr) => { const tot = c.ore + c.low + c.waste; yr.ore += c.ore * f; yr.oreM += c.oreM * f; yr.low += c.low * f; yr.waste += c.waste * f; stock.t += c.low * f; stock.m += c.lowM * f; yr.mineC += tot * f * c.uc; yr.rlT += tot * f * c.rl; yr.pushbacks.add(c.pb); yr.rlFrom = Math.max(yr.rlFrom, c.rl); yr.rlTo = Math.min(yr.rlTo, c.rl); if (c.x) { if (!yr.x) yr.x = new Array(nX).fill(0); for (let i = 0; i < nX; i++) { yr.x[i] += c.x[i] * f; c.x[i] -= c.x[i] * f; } } for (const k of ['ore', 'oreM', 'low', 'lowM', 'waste']) c[k] -= c[k] * f; return tot * f; };
     for (let y = 0; y < 300; y++) {
       if (qi >= q.length && (!useLG || stock.t < 1e-6) && hs.t < 1e-6) break;
       let mine = s.mineRate, mill = s.millRate * (y === 0 && s.rampUp > 0 ? Math.min(100, s.rampUp) / 100 : 1); const yr = { year: y + 1, mineC: 0, rlT: 0, ore: 0, oreM: 0, low: 0, waste: 0, feed: 0, metal: 0, reclaim: 0, pushbacks: new Set(), rlFrom: -Infinity, rlTo: Infinity };
@@ -108,12 +119,12 @@
       if (useLG && mill > 1e-6 && stock.t > 1e-6) { const r = Math.min(mill, stock.t), g = stock.m / stock.t; yr.reclaim += r; yr.feed += r; yr.metal += r * g; stock.t -= r; stock.m -= r * g; }
       if (yr.ore + yr.low + yr.waste + yr.reclaim < 1e-6) break;
       yr.moved = yr.ore + yr.low + yr.waste; yr.grade = yr.feed ? yr.metal / yr.feed : 0; yr.sr = yr.ore + yr.low ? yr.waste / (yr.ore + yr.low) : null; yr.stockpile = stock.t + hs.t;
-      { const rv = M.revenue(yr.feed, yr.metal, s, pf); yr.oz = rv.units; yr.revenue = rv.revenue; yr.royalty = rv.royalty; } yr.rl = yr.moved ? yr.rlT / yr.moved : null; yr.cost = (yr.mineC + yr.feed * (s.procCost + s.gaCost) + yr.reclaim * rh) * cf; yr.cash = yr.revenue - yr.cost;
+      { const rv = M.revenue(yr.feed, yr.metal, s, pf, ratio); yr.oz = rv.units; yr.revenue = rv.revenue; yr.royalty = rv.royalty; } yr.rl = yr.moved ? yr.rlT / yr.moved : null; yr.cost = (yr.mineC + yr.feed * (s.procCost + s.gaCost) + yr.reclaim * rh) * cf; yr.cash = yr.revenue - yr.cost;
       yr.pushbacks = [...yr.pushbacks].join(','); yr.benches = isFinite(yr.rlFrom) ? `${Math.round(yr.rlFrom)}→${Math.round(yr.rlTo)}` : '—'; years.push(yr);
     }
     const fin = M.finance(years, s), z = { ore: 0, oreM: 0, low: 0, waste: 0, feed: 0, metal: 0, reclaim: 0, oz: 0, revenue: 0, cost: 0, cash: 0, royalty: 0 };
     for (const v of years) for (const k in z) z[k] += v[k];
-    z.grade = z.ore ? z.oreM / z.ore : 0; z.feedGrade = z.feed ? z.metal / z.feed : 0;
+    z.grade = z.ore ? z.oreM / z.ore : 0; z.feedGrade = z.feed ? z.metal / z.feed : 0; if (nX) { z.x = new Array(nX).fill(0); for (const v of years) if (v.x) for (let i = 0; i < nX; i++) z.x[i] += v.x[i]; }
     years.forEach((v, i) => { v.tax = fin.taxes[i]; });
     return { years, npv: fin.npv, npvPreTax: fin.npvPreTax, tax: fin.tax, irr: fin.irr, payback: fin.payback, life: years.length, total: z, flows: fin.flows, stockEnd: stock.t, pushbacks: pushbacks.length };
   };
@@ -176,15 +187,15 @@
     }
     // grade: tonnage-weighted average of estimation blocks whose centres fall inside
     // ore narrower than the mining block (estimated inside a solid with sub-blocks) is kept as a separate parcel: OT tonnes with OM metal; the rest of the block is waste
-    const part = !!bm.partial, OT = part ? new Float32Array(N) : null, OM = part ? new Float32Array(N) : null, bv = d.dx * d.dy * d.dz;
+    const Q = TM.Quality && TM.Quality.on(s) ? TM.Quality.assign(bm, s) : null, part = !!bm.partial || !!Q, dl = 1 + Math.max(0, s.dilution || 0) / 100, X = Q ? Array.from({ length: Q.nx }, () => new Float32Array(N)) : null, xb = Q && new Float64Array(Q.nx), OT = part ? new Float32Array(N) : null, OM = part ? new Float32Array(N) : null, bv = d.dx * d.dy * d.dz;
     for (let id = 0; id < bm.N; id++) {
       const g = bm.grade[id]; if (!isFinite(g)) continue; const bi = id % d.nx, bj = Math.floor(id / d.nx) % d.ny, bk = Math.floor(id / (d.nx * d.ny));
       const x = d.x0 + (bi + .5) * d.dx, y = d.y0 + (bj + .5) * d.dy, z = d.z0 + (bk + .5) * d.dz; const i = Math.floor((x - x0) / cell), j = Math.floor((y - y0) / cell), k = Math.floor((z - zBot) / benchH);
-      if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue; const id2 = i + nx * (j + ny * k); const t = TM.Est.blockTonnes(bm, id); G[id2] += g * t; if (part) { OT[id2] += t; OM[id2] += g * t; if (bm.dens && bm.dens[id] > 0) T[id2] += bv * bm.frac[id] / 255 * (bm.dens[id] - TM.Est.rockDens(x, y, z, s)); }
+      if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue; const id2 = i + nx * (j + ny * k); const t = TM.Est.blockTonnes(bm, id); G[id2] += g * t; if (part) { if (!Q) { OT[id2] += t; OM[id2] += g * t; } else if (Q.k[id] && Q.val[id] > s.procCost + s.gaCost) { OT[id2] += t; OM[id2] += Q.val[id] * t * dl; Q.x(id, xb); for (let i = 0; i < Q.nx; i++) X[i][id2] += t * dl * xb[i]; } if (bm.dens && bm.dens[id] > 0) T[id2] += bv * bm.frac[id] / 255 * (bm.dens[id] - TM.Est.rockDens(x, y, z, s)); }
     }
     // unestimated volume inside a cell is waste at zero grade
-    for (let id = 0; id < N; id++) { G[id] = T[id] > 0 ? G[id] / T[id] : 0; if (part && OT[id] > T[id]) { OM[id] *= T[id] / OT[id]; OT[id] = T[id]; } }
-    return { x0, y0, zBot, cell, benchH, nx, ny, nz, N, T, G, OT, OM, topCol, slope };
+    for (let id = 0; id < N; id++) { G[id] = T[id] > 0 ? G[id] / T[id] : 0; if (part && OT[id] > T[id]) { OM[id] *= T[id] / OT[id]; if (X) for (const a of X) a[id] *= T[id] / OT[id]; OT[id] = T[id]; } }
+    return { x0, y0, zBot, cell, benchH, nx, ny, nz, N, T, G, OT, OM, X, qKey: Q ? Q.key : null, topCol, slope };
   };
   // [ore tonnes, metal] a block delivers, and its mining cost per tonne
   M.cellOre = function (lg, id, s = TM.P.settings) { if (!lg.OT) return [lg.T[id], lg.T[id] * lg.G[id]]; if (!(lg.OT[id] > 0)) return [0, 0]; const q = M.deliver(lg.OT[id], lg.OM[id], s); return q[0] > lg.T[id] ? [lg.T[id], q[1]] : q; };

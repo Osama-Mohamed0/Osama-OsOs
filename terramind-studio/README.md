@@ -46,6 +46,14 @@ The browser edition needs no installation or server. On Windows, double-click `i
      - «اقترح 3 آبار تكميلية»
      - «مقطع شمالي عند 8300»
 
+## الجديد في 1.13
+- **المنتجات والجودات** (نموذج البلوكات): عدة منتجات لكل منها حدود دنيا وعليا لأي تحليل، وسعر ونسبة إنتاج وتعديل سعر. تُقدَّر كل التحاليل، ويذهب كل بلوك إلى المنتج الأعلى ربحاً بعد التخفيف. يناسب الكاولين والفحم والفوسفات والسيليكا.
+- **التعدين الشريطي** للطبقات المسطحة: يجرّب ثمانية اتجاهات تقدم وعرضين للشريحة، ويختار الأعلى قيمة.
+- **المياه الجوفية والنزح**: التدفق سنة بسنة، انخفاض الماء حول الحفرة، حوض العاصفة، المضخات وآبار المحيط. مقارن مع MODFLOW 6.
+- **الإغلاق والبيئة**: كميات الإغلاق وتكلفته، بحيرة الحفرة، الكربون والغبار والضوضاء، واختبار الصخور الحمضية.
+- **تحت السطحي**: غرف تتبع العرق الرفيع، الغرف والأعمدة، جدول إنتاج وتدفق نقدي، وتهوية رئيسية.
+- خطأ السماكة صار جزءاً من تصنيف المورد.
+
 ## الجديد في 1.5
 - **فيديو زيارة افتراضية للموقع عبر Blender:** من تبويب الذكاء الاصطناعي ← «فيديو المستثمر (Blender)». يولّد البرنامج حزمة فيها سكريبت Python يبني المشروع داخل Blender ويصوّر فيديو سينمائياً بالعربي وبالإنجليزي (من 60 إلى 90 ثانية). الهدف أن يرى المستثمر الموقع دون أن يزوره، وأن يشرح مدير المشروع المكان للعاملين.
   - **مشاهد الفيديو:** لقطة افتتاحية، ثم جولة على المرافق مع لافتات بالاسمين، ثم نظرة من مستوى العامل. بعدها الجيولوجيا (الأرض شفافة ويظهر الخام ملوّناً بالتركيز)، ثم تطور الحفرة سنة بسنة، ثم الأعمال تحت الأرض والتفجير، وأخيراً لوحة الأرقام.
@@ -176,6 +184,11 @@ js/45b-drillplan.js   laboratory QA/QC, drill spacing study, drill programme
 js/53-geotech.js      Hoek–Brown strength and Bishop slope stability
 js/54-fleet.js        haulage cycle, fleet and mining cost
 js/94-mine-ui.js      windows of the four tools above
+js/48-quality.js      products with several quality limits, best product per block, dilution quality
+js/56a-water.js       transient groundwater inflow, drawdown, storm water, pumps, wells
+js/56b-closure.js     closure cost, pit lake, acid-base accounting, emissions, noise
+js/58a-ug-plan.js     lode-following stopes, room and pillar, underground schedule, ventilation
+js/95-env-ui.js       windows of the four tools above
 js/57-blast.js        open-pit drill & blast patterns, per-hole loading, 8 ms charge, burden relief
 js/57a-blast-models.js  every blast equation, constant and limit with its source and confirmation status
 js/57b-blast-safety.js  vibration, airblast, flyrock over terrain, clearance zones, decision card
@@ -215,7 +228,10 @@ tools/make-samples.js regenerates samples/ from the demo generator
 - Solid Booleans are voxel-based: accuracy equals the voxel size you choose.
 - Kriging and LG run on the main thread with a progress bar. Allow about 10–20 s for ~100k blocks on a laptop.
 - Faults are planes fitted to a string or surface (unbounded). Displacing a solid moves the vertices on the hanging-wall side, so triangles that cross the fault are stretched rather than cut.
-- The stope optimiser is a slice method on the block model (vertical panels following dip through sub-slices), not a full MSO shape optimisation. Ventilation network simulation is not included.
+- The stope optimiser is a slice method on the block model (vertical panels following dip through sub-slices), not a full MSO shape optimisation. The ventilation tool sizes the main fan only; it does not simulate the air network.
+- Groundwater is one layer with uniform permeability (plus an optional weathered zone). It does not model faults that carry water, several aquifers or water chemistry.
+- Closure rates, machine sound levels and emission factors are starting values to be replaced by local quotes and measurements.
+- Tonnes of each product are less certain than total tonnes: estimates are smoother than the rock, so the best product is usually understated.
 - The open-pit → underground transition uses the active pit truncated at each RL and values the underground ore at break-even-style costs with a single production rate.
 
 ### Data credits

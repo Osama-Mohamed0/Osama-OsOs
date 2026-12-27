@@ -2,6 +2,8 @@
 (function (TM) {
   'use strict';
   const E = TM.Est = {};
+  // assay columns estimated together with the main one
+  E.others = () => ((TM.P && TM.P.db && TM.P.db.fields) || []).filter(f => f !== TM.P.settings.gradeField);
 
   // ---------------------------------------------------------------- variogram models
   const sph = h => h >= 1 ? 1 : 1.5 * h - 0.5 * h * h * h;
@@ -74,12 +76,12 @@
     const close = E.experimental(comps, { tolAng: 90, lag: Math.max(1, (comps[0].len || 2)), nLags: 6 }), dh = close.length >= 3 ? E.fit(close, { sill, type }) : null;
     const nug = Math.min(dh ? dh.nugget : fo.nugget, 0.6 * fo.sill), sillF = fo.sill, warn = [];
     let plane = opts.plane || null; if (!plane && opts.plane !== false) { const cut = Math.max(st.mean + st.sd, st.sorted ? st.sorted[Math.floor(st.sorted.length * 0.85)] : 0), hg = comps.filter(c => c.g >= cut), byHole = new Map(); for (const c of hg) { const b = byHole.get(c.hole); if (!b || c.g > b.g) byHole.set(c.hole, c); } const p = E.plane([...byHole.values()].map(c => [c.x, c.y, c.z])); if (p && byHole.size >= 8 && p.flat < 0.3) plane = p; }
-    const good = e => e.length >= 5 && e.reduce((a, q) => a + q.n, 0) >= 150, toAD = v => ({ azi: (Math.atan2(v[0], v[1]) / TM.D2R + 360) % 360, dip: -Math.asin(TM.clamp(v[2], -1, 1)) / TM.D2R }), dir = (v, tolAng, band, lg = lag) => E.experimental(comps, Object.assign(toAD(v), { tolAng, band, lag: lg, nLags })), rng = e => { const f = good(e) ? E.fit(e, { sill: sillF, type, fixSill: true, fixNugget: nug }) : null; return f ? Math.min(f.range, hMax) : null; };
+    const good = e => e.length >= 5 && e.reduce((a, q) => a + q.n, 0) >= 150, toAD = v => ({ azi: (Math.atan2(v[0], v[1]) / TM.D2R + 360) % 360, dip: -Math.asin(TM.clamp(v[2], -1, 1)) / TM.D2R }), dir = (v, tolAng, band, lg = lag) => E.experimental(comps, Object.assign(toAD(v), { tolAng, band: Math.max(band, lg * 1.2), lag: lg, nLags })), rng = e => { const f = good(e) ? E.fit(e, { sill: sillF, type, fixSill: true, fixNugget: nug }) : null; return f ? Math.min(f.range, hMax) : null; };
     const inPlane = (p, t) => [0, 1, 2].map(k => p.s[k] * Math.cos(t) + p.d[k] * Math.sin(t)), fan = []; let U, Vv, r1 = null, r2 = null;
     const search = p => { const R = []; for (let q = 0; q < 180; q += 15) { const v = inPlane(p, q * TM.D2R), e = dir(v, 22.5, 25); R.push({ q, v, e, r: rng(e) }); } return R; };
     if (plane) { const R = search(plane), best = R.filter(x => x.r != null).sort((a, b) => b.r - a.r)[0]; R.forEach(x => fan.push({ az: Math.round(toAD(x.v).azi), dip: Math.round(toAD(x.v).dip), range: x.r || 0, exp: x.e })); const g = best || R[0], perp = R.find(x => x.q === (g.q + 90) % 180); U = g.v; Vv = perp.v; r1 = g.r; r2 = perp.r; }
     else { let best = null; const cand = []; for (let az = 0; az < 360; az += 15) for (let dp = 0; dp <= 75; dp += 15) { if (!dp && az >= 180) continue; const a = az * TM.D2R, b = dp * TM.D2R, v = [Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b), -Math.sin(b)], e = dir(v, 22.5, 25), r = rng(e); if (!dp) fan.push({ az, dip: 0, range: r || 0, exp: e }); if (r != null) cand.push({ v, r }); } cand.sort((a, b) => b.r - a.r); best = cand[0]; if (best) { U = best.v; r1 = best.r; const ax = E.angles(U, [0, 0, 1]); let b2 = null; for (let rk = 0; rk < 180; rk += 15) { const v = TM.anisoMetric(ax.azi, ax.dip, rk, 1, 1, 1).axes.v, r = rng(dir(v, 22.5, 20)); if (r != null && (!b2 || r > b2.r)) b2 = { v, r }; } Vv = b2 ? b2.v : TM.anisoMetric(ax.azi, ax.dip, 0, 1, 1, 1).axes.v; r2 = b2 && b2.r; } else { U = [0, 1, 0]; Vv = [1, 0, 0]; } }
-    const fall = Math.min(fo.range, hMax); if (r1 == null) { r1 = fall; warn.push(TM.L('Too few pairs in any single direction: the all-direction range was used.', 'الأزواج قليلة في كل اتجاه منفرد: استُخدم مدى كل الاتجاهات.')); } if (r2 == null) r2 = r1; if (r2 > r1) { [r1, r2] = [r2, r1]; [U, Vv] = [Vv, U.map(x => -x)]; }
+    const fall = Math.min(fo.range, hMax); if (r1 == null) { r1 = fall; warn.push(TM.L('Too few pairs in any single direction: the all-direction range was used.', 'الأزواج قليلة في كل اتجاه منفرد: استُخدم مدى كل الاتجاهات.')); } if (r2 == null) r2 = r1; { const h0 = Math.min(omni[0].h * 1.5, r1); /* a range shorter than the closest pairs cannot be seen, only a lack of data */ if (r2 < h0) { r2 = h0; warn.push(TM.L('The cross direction has no range that can be read from this drill spacing; the shortest readable distance was used.', 'لا يمكن قراءة مدى في الاتجاه العرضي بهذا التباعد؛ استُخدمت أقصر مسافة مقروءة.')); } } if (r2 > r1) { [r1, r2] = [r2, r1]; [U, Vv] = [Vv, U.map(x => -x)]; }
     const Wv = [U[1] * Vv[2] - U[2] * Vv[1], U[2] * Vv[0] - U[0] * Vv[2], U[0] * Vv[1] - U[1] * Vv[0]], semi = dir(Vv, 22.5, 25), minor = dir(Wv, 25, 15, Math.max(1, (comps[0].len || 2))), fm = minor.length >= 3 ? E.fit(minor, { sill: sillF, type, fixSill: true, fixNugget: nug }) : null; const r3 = Math.min(fm ? fm.range : r2 / 3, r2), ang = E.angles(U, Vv);
     return { model: Object.assign({ type, nugget: +nug.toFixed(4), sill: +sillF.toFixed(4) }, ang, { ranges: [Math.round(r1), Math.round(Math.max(r2, 5)), Math.max(3, Math.round(r3))] }), plane: plane ? { strike: plane.strike, dip: plane.dip } : null, warn, omni, fan, semi, minor, stats: st };
   };
@@ -111,8 +113,8 @@
       for (let k = 0; k < d.nz; k++) {
         const zb = d.z0 + k * d.dz, f = TM.clamp((top - zb) / d.dz, 0, 1), id = E.idx(d, i, j, k);
         if (subs) {
-          let v = 0; const dzs = d.dz / n; for (const q of subs) for (let c = 0; c < n; c++) { const z0 = zb + c * dzs, zc = z0 + dzs / 2; if (!TM.Solid.insideFromCrossings(q.zs, zc)) continue; v += TM.clamp((q.top - z0) / dzs, 0, 1); }
-          const vf = v / (n * n * n); bm.frac[id] = Math.round(vf * 255); bm.dom[id] = vf > 0 ? 1 : 0; if (vf > 0 && vf < 1) split++;
+          let v = 0; for (const q of subs) { const lim = Math.min(zb + d.dz, q.top), e = q.zs.length & 1; for (let c = e; c + 1 < q.zs.length; c += 2) v += Math.max(0, Math.min(lim, q.zs[c + 1]) - Math.max(zb, q.zs[c])); } // exact length of every sub-column inside the solid and below the ground: thin layers keep their volume
+          const vf = v / (n * n * d.dz); bm.frac[id] = Math.round(vf * 255); bm.dom[id] = vf > 0 && bm.frac[id] > 0 ? 1 : 0; if (vf > 0 && vf < 1) split++;
         } else { bm.frac[id] = Math.round(f * 255); bm.dom[id] = f > 0 && (!zs || TM.Solid.insideFromCrossings(zs, zb + d.dz / 2)) ? 1 : 0; }
       }
     }
@@ -160,21 +162,23 @@
     const cBits = faults.length ? Int32Array.from(comps, c => E.faultBits(faults, c.x, c.y, c.z)) : null; let bBits = 0;
     const adj = faults.length ? q => { const df = cBits[q] ^ bBits; return df & hardM ? 0 : df & softM ? softF : 1; } : null;
     bm.grade.fill(NaN); bm.kv.fill(NaN); bm.ns.fill(0); bm.nh.fill(0); bm.dist.fill(NaN); if (bm.pass) bm.pass.fill(0); if (bm.sor) bm.sor.fill(NaN);
+    // the other assays use the weights of the main one, so sums and ratios between them are kept; a missing value is skipped and the rest re-scaled
+    const fl = comps.length && comps[0].q ? E.others().slice(0, comps[0].q.length) : [], at = fl.map(() => new Float32Array(N).fill(NaN)); bm.attrs = {}; fl.forEach((f, k) => { bm.attrs[f] = at[k]; }); const spread = (id, nb, w) => { for (let k = 0; k < fl.length; k++) { let a = 0, b = 0, lo = Infinity, hi = -Infinity; for (let r = 0; r < nb.length; r++) { const v = comps[nb[r][1]].q[k]; if (!isFinite(v)) continue; a += w[r] * v; b += w[r]; if (v < lo) lo = v; if (v > hi) hi = v; } if (Math.abs(b) > 0.05) at[k][id] = TM.clamp(a / b, lo, hi); } };
     await TM.chunked(N, id => {
       if (!bm.dom[id]) return;
       const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const [x, y, z] = E.center(d, i, j, k);
       if (adj) bBits = E.faultBits(faults, x, y, z); let nb = [], ps = 0; for (; ps < passes.length; ps++) { nb = neighbours(H, comps, x, y, z, metric, maxS, mph, adj, passes[ps] * passes[ps]); if (nb.length >= (ps ? Math.max(2, minS >> 1) : minS)) break; } if (ps === passes.length) return; if (bm.pass) bm.pass[id] = ps + 1;
       const holes = new Set(); let ds = 0; for (const c of nb) { const s = comps[c[1]]; holes.add(s.hole); ds += Math.hypot(s.x - x, s.y - y, s.z - z); }
       bm.ns[id] = nb.length; bm.nh[id] = Math.min(255, holes.size); bm.dist[id] = ds / nb.length;
-      if (params.method === 'nn') { bm.grade[id] = comps[nb[0][1]].g; done++; return; }
-      if (params.method === 'idw') { let sw = 0, sg = 0; for (const c of nb) { const w = 1 / Math.pow(Math.max(Math.sqrt(c[0]) * sr.ranges[0], 0.5), p); sw += w; sg += w * comps[c[1]].g; } bm.grade[id] = sg / sw; done++; return; }
+      if (params.method === 'nn') { bm.grade[id] = comps[nb[0][1]].g; spread(id, nb, nb.map((_, r) => r ? 0 : 1)); done++; return; }
+      if (params.method === 'idw') { let sw = 0, sg = 0; const ws = []; for (const c of nb) { const w = 1 / Math.pow(Math.max(Math.sqrt(c[0]) * sr.ranges[0], 0.5), p); ws.push(w); sw += w; sg += w * comps[c[1]].g; } bm.grade[id] = sg / sw; spread(id, nb, ws); done++; return; }
       // ordinary block kriging
       const n = nb.length, A = [], b = new Float64Array(n + 1);
       for (let r = 0; r < n; r++) { const si = comps[nb[r][1]]; const row = new Float64Array(n + 1); for (let c = 0; c < n; c++) { const sj = comps[nb[c][1]]; row[c] = vm.cov(si.x - sj.x, si.y - sj.y, si.z - sj.z); } row[n] = 1; A.push(row); let cv = 0; for (const o of off) cv += vm.cov(si.x - x - o[0], si.y - y - o[1], si.z - z - o[2]); b[r] = cv / off.length; }
       const last = new Float64Array(n + 1); for (let c = 0; c < n; c++) last[c] = 1; A.push(last); b[n] = 1;
       const rhs = b.slice(); const w = TM.solve(A, b); if (!w) return;
       let g = 0, kv = cbar; for (let r = 0; r < n; r++) { g += w[r] * comps[nb[r][1]].g; kv -= w[r] * rhs[r]; } kv -= w[n]; if (bm.sor) { const bv = cbar; bm.sor[id] = TM.clamp((bv - kv + Math.abs(w[n])) / Math.max(bv - kv + 2 * Math.abs(w[n]), 1e-9), 0, 1); }
-      bm.grade[id] = Math.max(0, g); bm.kv[id] = Math.max(0, kv); done++;
+      bm.grade[id] = Math.max(0, g); if (fl.length) spread(id, nb, w); bm.kv[id] = Math.max(0, kv); done++;
     }, onProgress, 3000);
     bm.method = params.method; bm.params = JSON.parse(JSON.stringify(Object.assign({}, params, { faults: faults.map(f => ({ name: f.name, boundary: f.boundary })) }))); bm.estimated = done; bm.created = new Date().toISOString();
     return done;
@@ -189,8 +193,9 @@
     const per = new Map(); all.forEach(c => (per.get(c.hole) || per.set(c.hole, []).get(c.hole)).push(c)); const comps = [], fr = TM.anisoMetric(params.search.azi, params.search.dip, params.search.rake || 0, 1, 1, 1).axes, flat = (x, y, z, w) => { const p = x * fr.u[0] + y * fr.u[1] + z * fr.u[2], q = x * fr.v[0] + y * fr.v[1] + z * fr.v[2]; return [0, 1, 2].map(k => fr.u[k] * p + fr.v[k] * q + fr.w[k] * w); }; per.forEach(a => { a.sort((p, q) => p.from - q.from); const k = Math.min(3, a.length); for (let i = 0; i < k; i++) { const c = a[Math.floor((i + .5) * a.length / k)], p = flat(c.x, c.y, c.z, ((i + .5) / k - .5) * thick); comps.push({ x: p[0], y: p[1], z: p[2], g: c.g, hole: c.hole }); } });
     const d = bm.def, sr = params.search, ps = Math.max(...(params.passes || [1])), metric = TM.anisoMetric(sr.azi, sr.dip, sr.rake || 0, sr.ranges[0], sr.ranges[1], sr.ranges[2]), ax = metric.axes, H = buildHash(comps, Math.max(...sr.ranges) * ps), vm = E.makeModel(params.model), out = new Float32Array(bm.N).fill(NaN);
     const pan = [4].map(q => { const L = Math.sqrt(ore / q / dens / Math.max(thick, 1)), pts = [], K = 6; for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) { const p = ((a + .5) / K - .5) * L, r = ((b + .5) / K - .5) * L, w = ((a + b) % 2 - .5) * thick / 2; pts.push([0, 1, 2].map(k => ax.u[k] * p + ax.v[k] * r + ax.w[k] * w)); } let cb = 0; for (const u of pts) for (const v of pts) cb += u === v ? vm.cov(...[0, 1, 2].map(k => ax.u[k] * L / K / 2.6)) : vm.cov(u[0] - v[0], u[1] - v[1], u[2] - v[2]); return { pts, cb: cb / pts.length ** 2, L }; });
-    await TM.chunked(bm.N, id => { if (!isFinite(bm.grade[id])) return; const [x, y, z] = flat(...E.center(d, id % d.nx, Math.floor(id / d.nx) % d.ny, Math.floor(id / (d.nx * d.ny))), 0);
-      pan.forEach(p => { const src = comps, nb = neighbours(H, src, x, y, z, metric, 60, 0, null, ps * ps), n = nb.length; if (n < 2) return; const A = [], b = new Float64Array(n + 1); for (let r = 0; r < n; r++) { const si = src[nb[r][1]], row = new Float64Array(n + 1); for (let c = 0; c < n; c++) { const sj = src[nb[c][1]]; row[c] = vm.cov(si.x - sj.x, si.y - sj.y, si.z - sj.z); } row[n] = 1; A.push(row); let c = 0; for (const o of p.pts) c += vm.cov(si.x - x - o[0], si.y - y - o[1], si.z - z - o[2]); b[r] = c / p.pts.length; } A.push(Float64Array.from({ length: n + 1 }, (_, k) => k < n ? 1 : 0)); b[n] = 1; const rhs = b.slice(), w = TM.solve(A, b); if (!w) return; let kv = p.cb - w[n]; for (let r = 0; r < n; r++) kv -= w[r] * rhs[r]; out[id] = scale * 164.5 * Math.sqrt(Math.max(0, kv)) / mean; });
+    const lay = Math.abs(fr.w[2]) > 0.95, memo = lay ? new Float32Array(d.nx * d.ny).fill(NaN) : null; // flat layer: one answer per column
+    await TM.chunked(bm.N, id => { if (!isFinite(bm.grade[id])) return; if (lay && !isNaN(memo[id % (d.nx * d.ny)])) { out[id] = memo[id % (d.nx * d.ny)]; return; } const [x, y, z] = flat(...E.center(d, id % d.nx, Math.floor(id / d.nx) % d.ny, Math.floor(id / (d.nx * d.ny))), 0);
+      pan.forEach(p => { const src = comps, nb = neighbours(H, src, x, y, z, metric, 60, 0, null, ps * ps), n = nb.length; if (n < 2) return; const A = [], b = new Float64Array(n + 1); for (let r = 0; r < n; r++) { const si = src[nb[r][1]], row = new Float64Array(n + 1); for (let c = 0; c < n; c++) { const sj = src[nb[c][1]]; row[c] = vm.cov(si.x - sj.x, si.y - sj.y, si.z - sj.z); } row[n] = 1; A.push(row); let c = 0; for (const o of p.pts) c += vm.cov(si.x - x - o[0], si.y - y - o[1], si.z - z - o[2]); b[r] = c / p.pts.length; } A.push(Float64Array.from({ length: n + 1 }, (_, k) => k < n ? 1 : 0)); b[n] = 1; const rhs = b.slice(), w = TM.solve(A, b); if (!w) return; let kv = p.cb - w[n]; for (let r = 0; r < n; r++) kv -= w[r] * rhs[r]; out[id] = scale * 164.5 * Math.sqrt(Math.max(0, kv)) / mean; if (lay) memo[id % (d.nx * d.ny)] = out[id]; });
     }, onProgress, 400);
     bm.errQ = out; bm.errY = out.map(v => v * yearShare); return pan[0].L;
   };

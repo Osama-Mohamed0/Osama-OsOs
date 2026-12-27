@@ -25,6 +25,7 @@
   // best contiguous across-strike interval (≥ min mining width) is chosen, diluted by ELOS on both walls; a stope is kept when its
   // diluted grade ≥ UG cut-off and its value is positive. Below an open pit a crown pillar is left under the pit floor.
   U.optimiseStopes = function (o = {}) {
+    if (TM.Quality.on()) throw new Error(TM.L('Stopes are valued by one metal grade. For layers sold on several qualities use Room & pillar.', 'تُقيَّم الغرف بتركيز معدن واحد. للطبقات التي تُباع بعدة جودات استخدم الغرف والأعمدة.')); if (o.solid) return U.veinStopes(o);
     const bm = TM.P.bm; if (!bm) throw new Error(L('Estimate the block model first.', 'قدّر نموذج البلوكات أولاً.'));
     const s = S(), d = bm.def, e = U.econ(s); const v = s.variogram;
     const p = Object.assign({ cutoff: +(e.breakeven).toFixed(2), mineCost: s.ugMineCost || 60, levelH: 25, stopeLen: 20, minWidth: 2.5, maxWidth: 40, rib: 5, sill: 5, elos: 0.5, crown: 25, azimuth: v ? v.azi : 0, subSlices: 3, prefix: 'ST_OPT' }, o);
@@ -47,8 +48,9 @@
     for (let u0 = umin - cell / 2; u0 < umax; u0 += p.stopeLen + p.rib) panels.push([u0, u0 + p.stopeLen]);
     const ns = Math.max(1, p.subSlices | 0), bins = new Map(); const key = (li, pi, si, vi) => ((li * 4096 + pi) * 16 + si) * 8192 + vi;
     for (const b of blocks) {
-      const li = levels.findIndex(l => b.z >= l[0] && b.z < l[1]); if (li < 0) continue; const pi = panels.findIndex(q => b.u >= q[0] && b.u < q[1]); if (pi < 0) continue;
-      const l = levels[li], si = Math.min(ns - 1, Math.floor((b.z - l[0]) / ((l[1] - l[0]) / ns))), vi = Math.floor((b.w - vmin) / cell); const k = key(li, pi, si, vi); const c = bins.get(k) || { t: 0, m: 0 }; c.t += b.t; c.m += b.t * b.g; bins.set(k, c);
+      const pi = panels.findIndex(q => b.u >= q[0] && b.u < q[1]); if (pi < 0) continue; const vi = Math.floor((b.w - vmin) / cell), z0 = b.z - d.dz / 2, z1 = b.z + d.dz / 2;
+      // a block belongs to every slice it touches, in proportion to the height inside it
+      levels.forEach((l, li) => { if (l[1] <= z0 || l[0] >= z1) return; const hs = (l[1] - l[0]) / ns; for (let si = 0; si < ns; si++) { const o_ = Math.min(z1, l[0] + (si + 1) * hs) - Math.max(z0, l[0] + si * hs); if (o_ <= 1e-6) continue; const q = o_ / d.dz, k = key(li, pi, si, vi), c = bins.get(k) || { t: 0, m: 0 }; c.t += b.t * q; c.m += b.t * q * b.g; bins.set(k, c); } });
     }
     const minC = Math.max(1, Math.ceil(p.minWidth / cell)), maxC = Math.max(minC, Math.floor(p.maxWidth / cell)), eC = Math.max(0, Math.round(p.elos / cell));
     const stopes = []; const old = TM.P.solids.filter(x => x.name.startsWith(p.prefix + '_')); TM.P.solids = TM.P.solids.filter(x => !x.name.startsWith(p.prefix + '_'));

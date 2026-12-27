@@ -128,11 +128,15 @@
   D.rockByBench = function (design, benchH, s = TM.P.settings, phase = null) {
     const g = design.grid, out = new Map(), A = g.res * g.res; for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) { const x = g.x0 + (i + .5) * g.res, y = g.y0 + (j + .5) * g.res, t = TM.topoZ(x, y), z = g.z[i + g.nx * j]; if (!(z < t - 1e-6)) continue; for (let rl = Math.floor(z / benchH) * benchH; rl < t; rl += benchH) { const a = Math.max(z, rl), b = Math.min(t, rl + benchH); if (b <= a) continue; let w = (b - a) * s.density; if (s.densOx > 0 && s.oxDepth > 0) { const o = TM.clamp(b - Math.max(a, t - s.oxDepth), 0, b - a); w = o * s.densOx + (b - a - o) * s.density; } w *= A; const key = phase ? phase(x, y, (a + b) / 2) + '|' + rl : rl; let q = out.get(key); if (!q) out.set(key, q = { t: 0, mc: 0 }); q.t += w; q.mc += w * TM.Mine.mineCostAt(t - (a + b) / 2, s); } } return out;
   };
+  // The same rock as parcels of `agg` metres, so that many mining sequences can be tried quickly: [x, y, z, bench RL, tonnes, cost]
+  D.rockParcels = function (design, benchH, s = TM.P.settings, agg = 25) {
+    const m = new Map(); D.rockByBench(design, benchH, s, (x, y, z) => { const i = Math.floor(x / agg), j = Math.floor(y / agg); return i + ',' + j; }).forEach((q, k) => { const [ij, rl] = k.split('|'), [i, j] = ij.split(',').map(Number); m.set(k, [(i + .5) * agg, (j + .5) * agg, +rl + benchH / 2, +rl, q.t, q.mc]); }); return [...m.values()];
+  };
   D.zAt = (design, x, y) => { const g = design.grid, i = Math.floor((x - g.x0) / g.res), j = Math.floor((y - g.y0) / g.res); if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return NaN; return g.z[i + g.nx * j]; };
   // Ore/waste inside a pit design from the block model at the current cut-off
   D.reserve = function (design, cog = TM.P.settings.cutoff) {
-    const bm = TM.P.bm; if (!bm) return null; const d = bm.def; let ore = 0, metal = 0;
-    for (let id = 0; id < bm.N; id++) { const g = bm.grade[id]; if (!(g >= cog)) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy, zc = d.z0 + (k + .5) * d.dz; const f = D.zAt(design, x, y); if (!(zc > f)) continue; let t = TM.Est.blockTonnes(bm, id), m = t * g; if (bm.partial) [t, m] = TM.Mine.deliver(t, m); if (m / t < cog) continue; ore += t; metal += m; }
+    const bm = TM.P.bm; if (!bm) return null; const d = bm.def, Q = TM.Quality && TM.Quality.on() ? TM.Quality.assign(bm) : null; let ore = 0, metal = 0; if (Q) cog = TM.Mine.cutoffs().operating;
+    for (let id = 0; id < bm.N; id++) { const g = Q ? (Q.k[id] ? Q.val[id] : NaN) : bm.grade[id]; if (!(g >= cog)) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy, zc = d.z0 + (k + .5) * d.dz; const f = D.zAt(design, x, y); if (!(zc > f)) continue; let t = TM.Est.blockTonnes(bm, id), m = t * g; if (Q) { t = TM.Mine.deliver(t, 0)[0]; m = t * g; } else if (bm.partial) [t, m] = TM.Mine.deliver(t, m); if (m / t < cog) continue; ore += t; metal += m; }
     const rock = design.stats.tonnes; return { cutoff: cog, ore, grade: ore ? metal / ore : 0, oz: metal / 31.1035, waste: Math.max(0, rock - ore), sr: ore ? Math.max(0, rock - ore) / ore : null };
   };
   // Design surface → TIN (decimated) for display/export

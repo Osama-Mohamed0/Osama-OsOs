@@ -124,17 +124,17 @@
 
   // ---------------------------------------------------------------- compositing
   D.composite = function (len = TM.P.settings.compLen, opts = {}) {
-    const gf = TM.P.settings.gradeField, cap = TM.P.settings.topCut, out = [];
+    const F = TM.Est ? TM.Est.others() : [], cap = TM.P.settings.topCut, out = [];
     for (const h of TM.rt.holes) {
       const sm = h.samples.filter(s => isFinite(s.g)); if (!sm.length) continue;
       const start = Math.floor(sm[0].from / len) * len, end = sm[sm.length - 1].to;
       for (let a = start; a < end - 1e-6; a += len) {
-        const b = a + len; let sl = 0, sg = 0;
-        for (const s of sm) { if (s.to <= a || s.from >= b) continue; const ov = Math.min(s.to, b) - Math.max(s.from, a); const g = cap ? Math.min(s.g, cap) : s.g; sl += ov; sg += ov * g; }
+        const b = a + len; let sl = 0, sg = 0; const qs = F.map(() => [0, 0]);
+        for (const s of sm) { if (s.to <= a || s.from >= b) continue; const ov = Math.min(s.to, b) - Math.max(s.from, a); const g = cap ? Math.min(s.g, cap) : s.g; sl += ov; sg += ov * g; F.forEach((fd, k) => { const v = s.ref[fd]; if (isFinite(v)) { qs[k][0] += ov * v; qs[k][1] += ov; } }); }
         if (sl < len * 0.5) continue;
         const m = (a + b) / 2, p = D.posAt(h.st, m), lith = D.lithAt(h, m);
         if (opts.lith && opts.lith.length && !opts.lith.includes(lith)) continue;
-        out.push({ hole: h.idx, id: h.id, from: a, to: b, x: p[0], y: p[1], z: p[2], g: sg / sl, len: sl, lith });
+        out.push({ hole: h.idx, id: h.id, from: a, to: b, x: p[0], y: p[1], z: p[2], g: sg / sl, len: sl, lith, q: qs.map(v => v[1] > 0 ? v[0] / v[1] : NaN) });
       }
     }
     TM.rt.comps = out; return out;
