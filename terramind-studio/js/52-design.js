@@ -19,6 +19,9 @@
     return g;
   }
   // Signed distance (metres) to a polygon on a grid: negative inside
+  D.sdfMask = function (inside, G) { const { nx, ny, res } = G, outside = Uint8Array.from(inside, v => v ? 0 : 1), a = edt2d(inside, nx, ny), b = edt2d(outside, nx, ny), s = new Float32Array(nx * ny); for (let i = 0; i < s.length; i++) s[i] = inside[i] ? -(b[i] - 0.5) * res : (a[i] - 0.5) * res; return s; };
+  // Outline of the shell at a level: smoothed, and without parts narrower than the smallest working width
+  D.shellLevel = function (G, floorAt, z, width) { const n = G.nx * G.ny, m = new Uint8Array(n); let c = 0; for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) { const f = floorAt(G.x0 + (i + .5) * G.res, G.y0 + (j + .5) * G.res); if (f <= z + 0.01) { m[i + G.nx * j] = 1; c++; } } if (!c || c === n) return null; let s = D.sdfMask(m, G); for (let i = 0, q = 0; i < n; i++) { m[i] = s[i] + width / 2 <= 0 ? 1 : 0; q += m[i]; if (i === n - 1 && !q) return null; } s = D.sdfMask(m, G); for (let i = 0; i < n; i++) s[i] -= width / 2; return s; };
   D.sdf = function (poly, G) {
     const { nx, ny, x0, y0, res } = G, inside = new Uint8Array(nx * ny), outside = new Uint8Array(nx * ny);
     for (let j = 0; j < ny; j++) { const y = y0 + (j + .5) * res; const xs = []; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const ya = poly[a][1], yb = poly[b][1]; if ((ya > y) !== (yb > y)) xs.push(poly[a][0] + (y - ya) / (yb - ya) * (poly[b][0] - poly[a][0])); } xs.sort((p, q) => p - q);
@@ -55,20 +58,20 @@
   // ---------------------------------------------------------------- pit design
   // opts: {toe:[[x,y,z]], benchH, batter (deg), berm, ramp:{width, gradient(%), start:[x,y], dir:+1|-1} | null, maxBenches, res}
   D.pit = function (opts) {
-    const H = opts.benchH, f = H / Math.tan(opts.batter * TM.D2R), B = opts.berm, res = opts.res || 1, z0 = opts.toe.reduce((a, p) => a + p[2], 0) / opts.toe.length;
+    const H = opts.benchH, f = H / Math.tan(opts.batter * TM.D2R), B = opts.berm, res = opts.res || 1, z0 = opts.toe.reduce((a, p) => a + p[2], 0) / opts.toe.length, follow = opts.follow || null;
     const tz1 = TM.rt.tin ? TM.rt.tin.z1 : z0 + 200; const nB = Math.min(opts.maxBenches || 60, Math.ceil((tz1 - z0) / H) + 1);
     const ramp = opts.ramp && opts.ramp.width > 0 ? opts.ramp : null; const W = ramp ? ramp.width : 0; const Lr = ramp ? H / (ramp.gradient / 100) : 0;
-    const margin = nB * (f + B) + W + 2 * res + 10; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of opts.toe) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    const margin = (follow ? 6 * (f + B) + 3 * W : nB * (f + B) + W) + 2 * res + 10; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of opts.toe) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } if (follow) { x0 = Math.min(x0, follow.box[0]); y0 = Math.min(y0, follow.box[1]); x1 = Math.max(x1, follow.box[2]); y1 = Math.max(y1, follow.box[3]); }
     const G = { x0: x0 - margin, y0: y0 - margin, res }; G.nx = Math.ceil((x1 - x0 + 2 * margin) / res); G.ny = Math.ceil((y1 - y0 + 2 * margin) / res);
     if (G.nx * G.ny > 9e6) throw new Error(TM.L('Design area too large for this resolution — increase the grid cell size.', 'منطقة التصميم كبيرة جداً — زد حجم خلية الشبكة.'));
-    const N = G.nx * G.ny, Zd = new Float32Array(N).fill(NaN); let T = D.sdf(opts.toe, G);
+    const N = G.nx * G.ny, Zd = new Float32Array(N).fill(NaN); let T = D.sdf(opts.toe, G); const join = (T, z) => { if (!follow) return T; const s = D.shellLevel(G, follow.floorAt, z, follow.width); if (s) for (let i = 0; i < N; i++) if (s[i] < T[i]) T[i] = s[i]; return T; }; T = join(T, z0);
     for (let i = 0; i < N; i++) if (T[i] <= 0) Zd[i] = z0;
     const strings = [], rampLine = []; let rampS = null, benches = 0, dir = ramp ? (ramp.dir || 1) : 1, switches = 0; const sw = ramp && ramp.switchbacks ? ramp.switchbacks.map(Number).filter(isFinite).sort((a, b) => a - b) : [];
     for (let k = 0; k < nB; k++) {
       const zk = z0 + k * H; const C = new Float32Array(N); for (let i = 0; i < N; i++) C[i] = T[i] - f;
-      const toeC = D.contour(T, G, 0)[0], crestC = D.contour(C, G, 0)[0]; if (!toeC || !crestC) break;
-      daylight(toeC, zk).forEach(l => strings.push({ name: `Pit_toe_RL${Math.round(zk)}`, pts: l, kind: 'toe' }));
-      const crestParts = daylight(crestC, zk + H); crestParts.forEach(l => strings.push({ name: `Pit_crest_RL${Math.round(zk + H)}`, pts: l, kind: 'crest' }));
+      const toeAll = D.contour(T, G, 0), crestAll = D.contour(C, G, 0), toeC = toeAll[0], crestC = crestAll[0]; if (!toeC || !crestC) break;
+      (follow ? toeAll.filter(l => l.length > 8) : [toeC]).forEach(c => daylight(c, zk).forEach(l => strings.push({ name: `Pit_toe_RL${Math.round(zk)}`, pts: l, kind: 'toe' })));
+      const crestParts = (follow ? crestAll.filter(l => l.length > 8) : [crestC]).flatMap(c => daylight(c, zk + H)); crestParts.forEach(l => strings.push({ name: `Pit_crest_RL${Math.round(zk + H)}`, pts: l, kind: 'crest' }));
       // face zone
       for (let i = 0; i < N; i++) if (T[i] > 0 && C[i] <= 0 && isNaN(Zd[i])) Zd[i] = zk + H * T[i] / f;
       benches = k + 1; if (!crestParts.length) break; // fully daylighted
@@ -84,6 +87,7 @@
       const Tn = new Float32Array(N); for (let i = 0; i < N; i++) { let v = C[i] - B; if (R) v = Math.min(v, R[i] - (B + W)); Tn[i] = v; }
       // berm shelf flat at zk + H; ramp cells climb from zk + H to zk + 2H along the ramp (gradient honoured → true excavated volume)
       for (let i = 0; i < N; i++) if (C[i] > 0 && Tn[i] <= 0 && isNaN(Zd[i])) Zd[i] = R && C[i] - B > 0 && R[i] <= B + W ? zk + H + H * TM.clamp(R.along[i] / Lr, 0, 1) : zk + H;
+      if (follow) { join(Tn, zk + H); for (let i = 0; i < N; i++) if (Tn[i] <= 0 && isNaN(Zd[i])) Zd[i] = zk + H; }
       T = Tn;
     }
     if (rampLine.length) strings.push({ name: 'Pit_ramp_centreline', pts: rampLine.filter(p => p[2] <= topoOr(p[0], p[1], p[2]) + 0.5), kind: 'ramp' });
@@ -116,15 +120,19 @@
       if (kind === 'pit') { z[id] = isNaN(d) ? t : (isFinite(t) ? Math.min(t, d) : d); if (isFinite(t) && !isNaN(d) && d < t) { vol += (t - d) * res * res; area += res * res; } }
       else { z[id] = isNaN(d) ? t : (isFinite(t) ? Math.max(t, d) : d); if (isFinite(t) && !isNaN(d) && d > t) { vol += (d - t) * res * res; area += res * res; } }
     }
-    const design = { kind, grid: { x0, y0, res, nx, ny, z }, params: JSON.parse(JSON.stringify(Object.assign({}, opts, { toe: undefined, base: undefined }))), strings, stats: { volume: vol, footprint: area, benches: info.benches, z0: info.z0, tonnes: vol * TM.P.settings.density }, created: new Date().toISOString() };
-    if (kind === 'pit') design.stats.reserve = D.reserve(design);
+    const design = { kind, grid: { x0, y0, res, nx, ny, z }, params: JSON.parse(JSON.stringify(Object.assign({}, opts, { toe: undefined, base: undefined, follow: opts.follow ? { width: opts.follow.width } : undefined }))), strings, stats: { volume: vol, footprint: area, benches: info.benches, z0: info.z0, tonnes: vol * TM.P.settings.density }, created: new Date().toISOString() };
+    if (kind === 'pit') { let t = 0; D.rockByBench(design, TM.P.settings.benchH).forEach(q => { t += q.t; }); design.stats.tonnes = t; design.stats.reserve = D.reserve(design); }
     return design;
+  };
+  // Everything between the surface and the design, bench by bench: tonnes and mining cost
+  D.rockByBench = function (design, benchH, s = TM.P.settings, phase = null) {
+    const g = design.grid, out = new Map(), A = g.res * g.res; for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) { const x = g.x0 + (i + .5) * g.res, y = g.y0 + (j + .5) * g.res, t = TM.topoZ(x, y), z = g.z[i + g.nx * j]; if (!(z < t - 1e-6)) continue; for (let rl = Math.floor(z / benchH) * benchH; rl < t; rl += benchH) { const a = Math.max(z, rl), b = Math.min(t, rl + benchH); if (b <= a) continue; let w = (b - a) * s.density; if (s.densOx > 0 && s.oxDepth > 0) { const o = TM.clamp(b - Math.max(a, t - s.oxDepth), 0, b - a); w = o * s.densOx + (b - a - o) * s.density; } w *= A; const key = phase ? phase(x, y, (a + b) / 2) + '|' + rl : rl; let q = out.get(key); if (!q) out.set(key, q = { t: 0, mc: 0 }); q.t += w; q.mc += w * TM.Mine.mineCostAt(t - (a + b) / 2, s); } } return out;
   };
   D.zAt = (design, x, y) => { const g = design.grid, i = Math.floor((x - g.x0) / g.res), j = Math.floor((y - g.y0) / g.res); if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return NaN; return g.z[i + g.nx * j]; };
   // Ore/waste inside a pit design from the block model at the current cut-off
   D.reserve = function (design, cog = TM.P.settings.cutoff) {
     const bm = TM.P.bm; if (!bm) return null; const d = bm.def; let ore = 0, metal = 0;
-    for (let id = 0; id < bm.N; id++) { const g = bm.grade[id]; if (!(g >= cog)) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy, zc = d.z0 + (k + .5) * d.dz; const f = D.zAt(design, x, y); if (!(zc > f)) continue; const t = TM.Est.blockTonnes(bm, id); ore += t; metal += t * g; }
+    for (let id = 0; id < bm.N; id++) { const g = bm.grade[id]; if (!(g >= cog)) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy, zc = d.z0 + (k + .5) * d.dz; const f = D.zAt(design, x, y); if (!(zc > f)) continue; let t = TM.Est.blockTonnes(bm, id), m = t * g; if (bm.partial) [t, m] = TM.Mine.deliver(t, m); if (m / t < cog) continue; ore += t; metal += m; }
     const rock = design.stats.tonnes; return { cutoff: cog, ore, grade: ore ? metal / ore : 0, oz: metal / 31.1035, waste: Math.max(0, rock - ore), sr: ore ? Math.max(0, rock - ore) / ore : null };
   };
   // Design surface → TIN (decimated) for display/export

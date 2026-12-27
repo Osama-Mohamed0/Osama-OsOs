@@ -186,15 +186,14 @@
     const se = Object.assign({}, s, { ugMineCost: p.ugCost }), ue = U.econ(se), ugCog = p.ugCutoff != null ? p.ugCutoff : ue.breakeven, d = bm.def, r = s.discount / 100;
     let fmin = Infinity, ztop = -Infinity; for (let id = 0; id < bm.N; id++) { if (!bm.frac[id]) continue; const i = id % d.nx, j = Math.floor(id / d.nx) % d.ny, k = Math.floor(id / (d.nx * d.ny)); const x = d.x0 + (i + .5) * d.dx, y = d.y0 + (j + .5) * d.dy; const f = a.floorAt(x, y); if (isFinite(f)) fmin = Math.min(fmin, f); ztop = Math.max(ztop, d.z0 + (k + .5) * d.dz); }
     if (!isFinite(fmin)) throw new Error(L('The pit has no floor inside the block model.', 'لا يوجد قاع للحفرة داخل نموذج البلوكات.'));
-    const rows = []; const zLow = d.z0;
+    const rows = [], all = TM.WF.panels(s), Y = Math.max(1, Math.round(s.capexYears || 1)), tax = (s.taxPct || 0) / 100;
     for (let zt = Math.ceil(ztop / p.step) * p.step; zt >= fmin - p.step; zt -= p.step) {
-      const floor = (x, y) => { const f = a.floorAt(x, y); return isFinite(f) ? Math.max(f, zt) : NaN; };
-      const op = TM.Mine.scheduleP(TM.Mine.panelsFromBM(bm, floor, s.benchH, s), Object.assign({}, s, { capex: 0, closure: 0 }));
+      const cut = all.map(pb => pb.filter(b => b.rl >= zt - 1e-6)).filter(pb => pb.length), op = TM.Mine[a.kind === 'shell' ? 'scheduleP' : 'scheduleBest'](cut, Object.assign({}, s, { closure: 0 }));
       let ugT = 0, ugM = 0; for (let id = 0; id < bm.N; id++) { const g = bm.grade[id]; if (!(g >= ugCog)) continue; const k = Math.floor(id / (d.nx * d.ny)); const z = d.z0 + (k + .5) * d.dz; if (z > zt - p.crown) continue; const t = TM.Est.blockTonnes(bm, id); ugT += t; ugM += t * g; }
       const ugYears = ugT / p.ugRate, ugCashT = ugT ? (TM.Mine.valueT(ugM / ugT, se) - ue.cost) : 0; let ugNpv = 0;
-      if (ugT > 0 && ugCashT > 0) { const n = Math.ceil(ugYears), start = op.life; ugNpv -= p.ugCapex / Math.pow(1 + r, Math.max(0, start - 1)); for (let y = 1; y <= n; y++) { const t = Math.min(p.ugRate, ugT - p.ugRate * (y - 1)); ugNpv += t * ugCashT / Math.pow(1 + r, start + y); } }
-      const total = op.npv - s.capex + (ugNpv > 0 ? ugNpv : 0);
-      rows.push({ rl: zt, op_ore_t: Math.round(op.total.ore), op_waste_t: Math.round(op.total.waste + op.total.low), op_sr: op.total.ore ? +((op.total.waste + op.total.low) / op.total.ore).toFixed(2) : null, op_life: op.life, op_npv_musd: +((op.npv - s.capex) / 1e6).toFixed(1), ug_ore_t: Math.round(ugT), ug_grade: ugT ? +(ugM / ugT).toFixed(2) : 0, ug_life: +ugYears.toFixed(1), ug_npv_musd: +(Math.max(0, ugNpv) / 1e6).toFixed(1), total_npv_musd: +(total / 1e6).toFixed(1) });
+      if (ugT > 0 && ugCashT > 0) { const n = Math.ceil(ugYears), start = op.life + Y - 1; ugNpv -= p.ugCapex / Math.pow(1 + r, Math.max(0, start - 1)); for (let y = 1; y <= n; y++) { const t = Math.min(p.ugRate, ugT - p.ugRate * (y - 1)); const c = t * ugCashT; ugNpv += (c - Math.max(0, c - p.ugCapex / n) * tax) / Math.pow(1 + r, start + y); } }
+      const total = op.npv + (ugNpv > 0 ? ugNpv : 0);
+      rows.push({ rl: zt, op_ore_t: Math.round(op.total.ore), op_waste_t: Math.round(op.total.waste + op.total.low), op_sr: op.total.ore ? +((op.total.waste + op.total.low) / op.total.ore).toFixed(2) : null, op_life: op.life, op_npv_musd: +(op.npv / 1e6).toFixed(1), ug_ore_t: Math.round(ugT), ug_grade: ugT ? +(ugM / ugT).toFixed(2) : 0, ug_life: +ugYears.toFixed(1), ug_npv_musd: +(Math.max(0, ugNpv) / 1e6).toFixed(1), total_npv_musd: +(total / 1e6).toFixed(1) });
     }
     if (!rows.length) throw new Error('No candidate levels');
     const best = rows.reduce((m, q) => q.total_npv_musd > m.total_npv_musd ? q : m, rows[0]), pitOnly = rows[rows.length - 1];

@@ -9,6 +9,7 @@
     slope: 45, benchH: 10, batter: 70, bermW: 6, rampW: 20, rampGrade: 10,
     cutoff: 0.5, colormap: 'gold', topCut: null, compLen: 2, pitSource: 'shell',
     infill: [],
+    densOx: null, oxDepth: 0, dilution: 5, oreRec: 95, mineInc: 0, royaltyPct: 0, taxPct: 0, depYears: 0, sustCapex: 0, capexYears: 1, rampUp: 100, phases: 3, // weathered density, mining factors for thin ore, cost per t for every 10 m of depth, fiscal terms
     ugMineCost: 60, ugRate: 0.6e6, ugCapex: 80e6, ugCrown: 25, rehandle: 1, processLG: true
   });
 

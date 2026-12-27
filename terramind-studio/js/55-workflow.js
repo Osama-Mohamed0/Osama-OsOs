@@ -12,7 +12,7 @@
     // The pit that drives KPIs: the engineered design (when chosen) or the optimised LG shell
     active() {
       const P = TM.P, D = P.design;
-      if (D && D.kind === 'pit' && P.settings.pitSource === 'design') return { kind: 'design', label: TM.L('Pit design', 'تصميم الحفرة'), floorAt: (x, y) => { const z = TM.Design.zAt(D, x, y), t = TM.topoZ(x, y); return isFinite(z) && isFinite(t) && z < t - 0.01 ? z : NaN; }, rock: D.stats.tonnes };
+      if (D && D.kind === 'pit' && P.settings.pitSource === 'design') return { kind: 'design', label: TM.L('Pit design', 'تصميم الحفرة'), floorAt: (x, y) => { const z = TM.Design.zAt(D, x, y), t = TM.topoZ(x, y); return isFinite(z) && isFinite(t) && z < t - 0.01 ? z : NaN; }, rock: D.stats.tonnes, benches: (s, ph) => TM.Design.rockByBench(D, s.benchH, s, ph) };
       const p = P.pit, sh = TM.Pit.selected(); if (!sh) return null;
       return { kind: 'shell', label: 'LG shell ' + (p.selected + 1), floorAt: (x, y) => TM.Mine.floorAt(p.lg, sh.floor, x, y), rock: sh.ore + sh.waste };
     }
@@ -45,7 +45,7 @@
     const search = { azi: model.azi, dip: model.dip, rake: model.rake || 0, ranges: model.ranges.map(r => Math.max(r, 15) * searchFactor) };
     const bm = TM.Est.define(TM.Est.autoDefine(solid ? comps : comps0, { dx, dy, dz, pad: solid ? 12 : 30 })); const split = TM.Est.prepare(bm, solid, { sub: +sub || 1 }); const faults = useFaults ? (TM.P.faults || []) : [];
     const t0 = Date.now(); const n = await TM.Est.estimate(bm, comps, { method, power, model, search, minS, maxS, maxPerHole, disc: 2, faults, softFactor }, onProgress);
-    bm.domain = solid ? solid.name : null; bm.topCut = S().topCut; TM.Est.classify(bm);
+    bm.partial = !!(solid && bm.sub > 1); bm.domain = solid ? solid.name : null; bm.topCut = S().topCut; TM.Est.classify(bm);
     TM.P.bm = bm; if (TM.P.pit) TM.P.pit.stale = true; TM.logHistory('estimate', `${method} ${dx}x${dy}x${dz} → ${n} blocks`); TM.touch('bm');
     const r = TM.Est.report(bm, S().cutoff); return { method, blocks_estimated: n, block_size: [dx, dy, dz], seconds: +((Date.now() - t0) / 1000).toFixed(1), resource_at_cutoff: { cutoff: S().cutoff, tonnes: Math.round(r.tonnes), grade: +r.grade.toFixed(2), oz: Math.round(r.oz) }, variogram: model, domain: bm.domain, sub_blocks: bm.sub > 1 ? { split: bm.sub, boundary_blocks: split } : null, faults: faults.map(f => `${f.name} (${f.boundary})`) };
   };
@@ -84,13 +84,15 @@
   TM.on('changed', w => { if (w !== 'cutoff' && TM.rt) TM.rt._plan = null; });
   WF.plan = function (o = {}) {
     const P = TM.P, s = Object.assign({}, S(), o.settings || {}), a = TM.Pit.active(); if (!P.bm || !a) return null;
-    const key = sig(s.commodity, s.priceT, s.yieldPct, s.spec, s.sellCostT, s.cutoff, s.price, s.sellCost, s.recovery, s.mineCost, s.procCost, s.gaCost, s.capex, s.closure, s.millRate, s.mineRate, s.discount, s.rehandle, s.processLG, a.kind, P.pit && P.pit.selected, P.pit && P.pit.created, P.design && P.design.created, P.bm.created, o.priceF, o.costF);
+    const key = sig(s.commodity, s.priceT, s.yieldPct, s.spec, s.sellCostT, s.cutoff, s.price, s.sellCost, s.recovery, s.mineCost, s.procCost, s.gaCost, s.capex, s.closure, s.millRate, s.mineRate, s.discount, s.rehandle, s.processLG, s.dilution, s.oreRec, s.mineInc, s.royaltyPct, s.taxPct, s.depYears, s.sustCapex, s.capexYears, s.rampUp, s.densOx, s.oxDepth, s.phases, a.kind, P.pit && P.pit.selected, P.pit && P.pit.created, P.design && P.design.created, P.bm.created, o.priceF, o.costF);
     if (!o.nocache && TM.rt._plan && TM.rt._plan.key === key) return TM.rt._plan.r;
     let r; if (a.kind === 'shell') r = TM.Mine.scheduleP(TM.Mine.panels(P.pit.lg, P.pit.shellOf, P.pit.selected), s, o);
-    else r = TM.Mine.scheduleP(TM.Mine.panelsFromBM(P.bm, a.floorAt, s.benchH, s), s, o);
+    else { const ph = TM.Mine.phases(P.pit, s.phases != null ? s.phases : 3, s); r = TM.Mine.scheduleBest(TM.Mine.panelsFromBM(P.bm, a.floorAt, s.benchH, s, a.benches ? a.benches(s, ph) : null, ph), s, o); }
     r.source = a.kind; r.label = a.label; r.cutoffs = TM.Mine.cutoffs(s);
     if (!o.nocache && !o.priceF && !o.costF) TM.rt._plan = { key, r }; return r;
   };
+  // the same benches the plan uses, for tools that cut the pit at another level
+  WF.panels = function (s = S()) { const P = TM.P, a = TM.Pit.active(); if (a.kind === 'shell') return TM.Mine.panels(P.pit.lg, P.pit.shellOf, P.pit.selected); const ph = TM.Mine.phases(P.pit, s.phases != null ? s.phases : 3, s); return TM.Mine.panelsFromBM(P.bm, a.floorAt, s.benchH, s, a.benches ? a.benches(s, ph) : null, ph); };
   WF.kpis = function (cog = S().cutoff, o = {}) {
     const bm = TM.P.bm; if (!bm) return null; const sh = TM.Pit.active();
     if (sh) {
@@ -118,7 +120,7 @@
   };
   // Pit-by-pit at the current economics (recomputed when inputs change)
   WF.pitByPit = function () {
-    const p = TM.P.pit; if (!p) return null; const s = S(); const key = sig(s.commodity, s.priceT, s.yieldPct, s.spec, s.sellCostT, s.cutoff, s.price, s.sellCost, s.recovery, s.mineCost, s.procCost, s.gaCost, s.capex, s.closure, s.millRate, s.mineRate, s.discount, s.rehandle, s.processLG, p.created);
+    const p = TM.P.pit; if (!p) return null; const s = S(); const key = sig(s.commodity, s.priceT, s.yieldPct, s.spec, s.sellCostT, s.cutoff, s.price, s.sellCost, s.recovery, s.mineCost, s.procCost, s.gaCost, s.capex, s.closure, s.millRate, s.mineRate, s.discount, s.rehandle, s.processLG, s.dilution, s.oreRec, s.mineInc, s.royaltyPct, s.taxPct, s.depYears, s.sustCapex, s.capexYears, s.rampUp, p.created);
     if (p._rtPbpKey !== key || !p.pbp) { p.pbp = TM.Mine.pitByPit(p.lg, { shells: p.shells, shellOf: p.shellOf }, s); p._rtPbpKey = key; }
     return p.pbp;
   };
@@ -155,10 +157,12 @@
 
   // ---------------------------------------------------------------- engineered design (Surpac-style)
   const strById = id => { const s = TM.P.strings.find(x => x.id === id || x.name === id); if (!s) throw new Error(TM.L('String not found', 'الخط غير موجود')); return s; };
-  WF.pitDesign = function ({ toe, benchH = S().benchH, batter = S().batter, berm = S().bermW, rampWidth = S().rampW, rampGrade = S().rampGrade, rampDir = 1, switchbacks = [], res = 1, maxBenches = 40 } = {}) {
+  WF.pitDesign = function ({ toe, benchH = S().benchH, batter = S().batter, berm = S().bermW, rampWidth = S().rampW, rampGrade = S().rampGrade, rampDir = 1, switchbacks = [], res = 1, maxBenches = 40, follow = false, minWidth = 20 } = {}) {
+    // follow: start at the lowest working floor of the selected shell and open every other floor of the shell on the way up
+    let fol = null; if (follow) { const p = TM.P.pit; if (!p) throw new Error(TM.L('Optimise the pit first.', 'حسّن الحفرة أولاً.')); const sh = p.shells[p.selected], lg = p.lg, fl = (x, y) => TM.Mine.floorAt(lg, sh.floor, x, y); let b = [Infinity, Infinity, -Infinity, -Infinity]; for (let j = 0; j < lg.ny; j++) for (let i = 0; i < lg.nx; i++) if (isFinite(sh.floor[i + lg.nx * j])) b = [Math.min(b[0], lg.x0 + i * lg.cell), Math.min(b[1], lg.y0 + j * lg.cell), Math.max(b[2], lg.x0 + (i + 1) * lg.cell), Math.max(b[3], lg.y0 + (j + 1) * lg.cell)]; fol = { floorAt: fl, width: +minWidth || 20, box: b }; if (!toe) { let t = null; for (let u = 0; u < 60 && !t; u++) try { t = WF.shellToe({ benchesUp: u, minArea: (+minWidth || 20) ** 2 * 2 }); } catch (e) { } if (!t) throw new Error(TM.L('The shell has no floor wide enough.', 'لا يوجد في الغلاف قاع بعرض كافٍ.')); toe = t.id; } }
     const s = strById(toe); if (!s.closed || s.pts.length < 3) throw new Error(TM.L('The toe string must be a closed polygon.', 'خط القاع يجب أن يكون مضلعاً مغلقاً.'));
     TM.Undo.push(TM.L('Pit design', 'تصميم الحفرة'));
-    const D = TM.Design.pit({ toe: s.pts, benchH, batter, berm, ramp: rampWidth > 0 ? { width: rampWidth, gradient: rampGrade, dir: rampDir, start: s.pts[0], switchbacks: (typeof switchbacks === 'string' ? switchbacks.split(/[,;\s]+/) : switchbacks || []).map(Number).filter(isFinite) } : null, maxBenches, res });
+    const D = TM.Design.pit({ toe: s.pts, follow: fol, benchH, batter, berm, ramp: rampWidth > 0 ? { width: rampWidth, gradient: rampGrade, dir: rampDir, start: s.pts[0], switchbacks: (typeof switchbacks === 'string' ? switchbacks.split(/[,;\s]+/) : switchbacks || []).map(Number).filter(isFinite) } : null, maxBenches, res });
     D.source = s.name; TM.P.design = D; S().pitSource = 'design'; TM.logHistory('pitDesign', s.name); TM.touch('design');
     const r = D.stats.reserve; return { benches: D.stats.benches, volume_m3: Math.round(D.stats.volume), rock_t: Math.round(D.stats.tonnes), footprint_m2: Math.round(D.stats.footprint), overall_slope_deg: +(Math.atan(benchH / (benchH / Math.tan(batter * TM.D2R) + berm)) / TM.D2R).toFixed(1), reserve: r ? { cutoff: r.cutoff, ore_t: Math.round(r.ore), grade: +r.grade.toFixed(2), oz: Math.round(r.oz), waste_t: Math.round(r.waste), strip_ratio: r.sr != null ? +r.sr.toFixed(2) : null } : null, ramp: D.stats.ramp || null };
   };
@@ -171,7 +175,7 @@
     const D = TM.Design.dump({ base: s.pts, benchH, batter, berm, maxRL: maxRL || z0 + 50, res }); D.source = s.name; D.swell = swell; TM.P.dump = D; if (!keepPit) TM.P.design = D; TM.touch('design');
     let need = wasteT; if (need == null) { const k = TM.P.bm && a ? WF.kpis() : null; need = k ? k.waste : null; }
     const req = need != null ? need / S().density * swell : null;
-    return { lifts: D.stats.benches, capacity_m3_loose: Math.round(D.stats.volume), footprint_m2: Math.round(D.stats.footprint), swell_factor: swell, waste_to_store_t: need != null ? Math.round(need) : null, required_m3_loose: req != null ? Math.round(req) : null, utilisation_pct: req != null ? +(req / D.stats.volume * 100).toFixed(1) : null, fits: req != null ? req <= D.stats.volume : null, base_vertices_inside_pit: overlap };
+    return { lifts: D.stats.benches, capacity_m3_loose: Math.round(D.stats.volume), footprint_m2: Math.round(D.stats.footprint), swell_factor: swell, waste_to_store_t: need != null ? Math.round(need) : null, required_m3_loose: req != null ? Math.round(req) : null, utilisation_pct: req != null ? +(req / D.stats.volume * 100).toFixed(1) : null, fits: req != null ? req <= D.stats.volume : null, base_needed_m2: req != null && req > D.stats.volume && D.stats.volume > 0 ? Math.round(D.stats.footprint * Math.pow(req / D.stats.volume, 0.9) / 1000) * 1000 : null, base_vertices_inside_pit: overlap };
   };
   WF.designToStrings = function () {
     const D = TM.P.design; if (D) { TM.Undo.push('Design → strings'); let n = 0; for (const s of D.strings) { TM.P.strings.push({ id: TM.uid('str'), name: s.name, strNo: s.kind === 'ramp' ? 3 : (D.kind === 'pit' ? 10 : 20), closed: false, color: s.kind === 'ramp' ? '#F97316' : (D.kind === 'pit' ? '#34D399' : '#F2B740'), pts: s.pts }); n++; } TM.touch('strings'); return { strings: n }; }

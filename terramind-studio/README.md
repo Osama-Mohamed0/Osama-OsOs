@@ -122,8 +122,14 @@ The browser edition needs no installation or server. On Windows, double-click `i
 | Estimation | Estimate | Ordinary block kriging (2×2×2 discretisation) / IDW / NN. Anisotropic search ellipsoid, min/max samples, max per hole. Optional domain solid. Partial blocks under topography. |
 | Classification | Classify | Measured / Indicated / Inferred by distance, holes and samples. Resource table by class. |
 | Validation | Validation swath | Composite vs block mean, swath plot. |
+| QA/QC of the laboratory | Drillhole Data → Lab QA/QC | Standards, blanks and duplicates checked by the usual rules; lists the batches to re-assay. |
+| Drill programme | Drillhole Data → Drill programme | Drill spacing needed for Indicated / Measured from the variogram, and a hole layout on the plane of the deposit with metres and cost. |
+| Lodes | Geology & Solids → Lode from logging | Solid of a vein or lode from its logged code: hangingwall and footwall interpolated between holes, pinch-out half way to barren holes, check against every hole. |
+| Lode estimation | Block Model → Estimate the lodes | Several lodes in one model, each from its own samples, variogram, top-cut and density; both variogram shapes tested on left-out holes; classes by the expected error of a quarter's and a year's ore. |
+| Slope stability | Pit Design → Slope stability | Hoek–Brown 2002 strength, Bishop circular failure on the walls of the design, water and earthquake. |
+| Haulage & fleet | Pit Design → Haulage & fleet | Truck speed from power and grade, cycle time by depth, trucks and loaders by year, mining cost and its increase with depth. |
 | Solids | Geological Modeling | RBF implicit grade shells (closed meshes), solid from block model, solid ∩ pit, OBJ/STL/DXF export. |
-| Pit | Pit Design & Schedule | Lerchs-Grossmann maximum closure (Dinic max-flow) with nested shells by revenue factor, pit-by-pit best/worst NPV, bench contours, design → strings. |
+| Pit | Pit Design & Schedule | Exact maximum closure (push-relabel) with nested shells and an 8-level slope cone by revenue factor, pit-by-pit best/worst NPV, bench contours, design → strings. |
 | Schedule | Schedule & cash flow | Pushback schedule limited by mill and mining rates. Annual cash flow, NPV, IRR, payback, and price/cost sensitivity. |
 | CAD | CAD & Strings | Select / move / insert / delete vertices, measure, offset, smooth, densify, simplify, drape, set RL, translate, rotate, split, join, clip, undo/redo. |
 | Pit design | Pit Design → Pit design from toe | Bench expansion from a closed toe string: batter, berm, ramp (width, gradient, direction), daylighting to topography, design surface, volume, reserve, bench report. Optional KPI source. |
@@ -165,6 +171,11 @@ js/45-implicit.js     RBF implicit modelling, surface nets, volume, point-in-sol
 js/50-mining.js       economics, max-flow LG, nested shells, pit-by-pit, design, schedule
 js/52-design.js       pit (ramp, switchbacks) and dump design from strings
 js/55-workflow.js     high-level operations shared by UI and AI (single plan for KPIs/schedule/report)
+js/45a-vein.js        lodes from logged codes, contact composites, multi-lode estimation
+js/45b-drillplan.js   laboratory QA/QC, drill spacing study, drill programme
+js/53-geotech.js      Hoek–Brown strength and Bishop slope stability
+js/54-fleet.js        haulage cycle, fleet and mining cost
+js/94-mine-ui.js      windows of the four tools above
 js/57-blast.js        open-pit drill & blast patterns, per-hole loading, 8 ms charge, burden relief
 js/57a-blast-models.js  every blast equation, constant and limit with its source and confirmation status
 js/57b-blast-safety.js  vibration, airblast, flyrock over terrain, clearance zones, decision card

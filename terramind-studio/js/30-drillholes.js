@@ -144,7 +144,8 @@
   // Top-cut suggestion: percentile + coefficient-of-variation rule
   D.suggestTopCut = function () {
     const v = TM.rt.holes.flatMap(h => h.samples.map(s => s.g)).filter(isFinite); if (!v.length) return null;
-    const st = TM.stats(v), so = st.sorted, n = so.length;
+    // barren rock would drag the percentiles down and cut good ore: with thin lodes only mineralised samples decide
+    const all = TM.stats(v), floor = all.cv > 2 ? 0.3 * (TM.P.settings.cutoff || 0) : 0, hi = floor > 0 ? v.filter(x => x >= floor) : v, st = hi.length >= 50 ? TM.stats(hi) : all, so = st.sorted, n = so.length;
     // look for a break in the upper tail (top 1%): first jump > 1.8× between consecutive sorted values
     let cut = null; for (let i = Math.floor(n * 0.99); i < n - 1; i++) if (so[i] > 0 && so[i + 1] > so[i] * 1.8) { cut = so[i]; break; }
     let rule = 'tail break';
