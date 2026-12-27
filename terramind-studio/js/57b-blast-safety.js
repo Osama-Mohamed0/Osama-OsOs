@@ -12,12 +12,12 @@
   S.frontOffset = rec => { const v = +(rec.params || {}).frontOffset; return v > 0 ? v : null; };
   S.prismShift = rec => { const v = S.frontOffset(rec); return v == null ? 0 : v - rec.params.burden / 2; };
   S.frame = function (rec) {
-    const p = rec.params || {}, a = (+p.azimuth || 0) * Math.PI / 180, side = p.faceSide === 'left' ? -1 : 1, hs = rec.holes; let x = 0, y = 0, z = 0; hs.forEach(h => { x += h.x; y += h.y; z += h.z; }); const n = hs.length || 1;
+    const p = rec.params || {}, a = (+p.azimuth || 0) * Math.PI / 180, side = p.faceSide === 'left' ? -1 : 1, hs = B.production(rec).holes; let x = 0, y = 0, z = 0; hs.forEach(h => { x += h.x; y += h.y; z += h.z; }); const n = hs.length || 1;
     return { c: [x / n, y / n, z / n], u: [Math.sin(a), Math.cos(a)], n: [Math.cos(a) * side, -Math.sin(a) * side], H: +p.benchH || 0 };
   };
   // The survey is used only when it shows this bench: collars on the surface (within 2 m) and lower ground in front of the first row.
   S.terrain = function (rec) {
-    const F = S.frame(rec), hs = rec.holes, floor = hs.reduce((a, h) => Math.min(a, h.z), Infinity) - F.H; const d = hs.map(h => TM.topoZ(h.x, h.y) - h.z).filter(isFinite).map(Math.abs).sort((a, b) => a - b);
+    const F = S.frame(rec), hs = B.production(rec).holes, floor = hs.reduce((a, h) => Math.min(a, h.z), Infinity) - F.H; const d = hs.map(h => TM.topoZ(h.x, h.y) - h.z).filter(isFinite).map(Math.abs).sort((a, b) => a - b);
     const flat = (why, ar) => ({ used: false, floor, z: () => floor, why: L(why, ar) });
     if (d.length < hs.length * 0.8) return flat('no surveyed surface over the blast', 'لا يوجد سطح مساحي فوق التفجير'); if (d[d.length >> 1] > 2) return flat('the surveyed surface does not pass through the hole collars', 'السطح المساحي لا يمر بأطواق الثقوب');
     const front = hs.filter(h => h.row === 1).map(h => TM.topoZ(h.x + F.n[0] * (+rec.params.burden + F.H), h.y + F.n[1] * (+rec.params.burden + F.H))).filter(isFinite).sort((a, b) => a - b); const zf = front[front.length >> 1];
@@ -27,7 +27,7 @@
 
   // Front-row burden read from the survey: distance from each first-row hole to the crest (ground 1 m below the collar) along the face normal
   S.frontBurden = function (rec, T) {
-    if (!T.used) return null; const F = S.frame(rec), lim = F.H * 2 + rec.params.burden * 4, d = []; for (const h of rec.holes) { if (h.row !== 1) continue; let q = 0; while (q < lim && T.z(h.x + F.n[0] * q, h.y + F.n[1] * q) > h.z - 1) q += 0.25; if (q < lim) d.push(q); }
+    if (!T.used) return null; const F = S.frame(rec), lim = F.H * 2 + rec.params.burden * 4, d = []; for (const h of rec.holes) { if (h.row !== 1 || B.isWall(h)) continue; let q = 0; while (q < lim && T.z(h.x + F.n[0] * q, h.y + F.n[1] * q) > h.z - 1) q += 0.25; if (q < lim) d.push(q); }
     if (!d.length) return null; d.sort((a, b) => a - b); return { min: d[0], median: d[d.length >> 1], max: d[d.length - 1] };
   };
 
@@ -62,7 +62,7 @@
   S.launch = function (rec, fly) {
     const p = rec.params, out = []; let open = 0;
     for (const h of rec.holes) {
-      if (!(h.charge > 0)) continue; const col = h.decks ? h.decks[0].bot - h.decks[0].top : h.length - (h.stemming || 0), kg = h.decks ? h.decks[0].kg : h.charge, m = col >= 1 ? kg / col : kg; // columns under 1 m: the mass itself (Richards & Moore)
+      if (!(h.charge > 0) || B.isWall(h)) continue; const col = h.decks ? h.decks[0].bot - h.decks[0].top : h.length - (h.stemming || 0), kg = h.decks ? h.decks[0].kg : h.charge, m = col >= 1 ? kg / col : kg; // columns under 1 m: the mass itself (Richards & Moore)
       if (!(h.stemming > 0.1)) { open++; continue; }
       const face = h.row === 1 || h.relief == null, fb = +fly.faceBurden > 0 && h.row === 1 ? +fly.faceBurden : h.row === 1 && S.frontOffset(rec) ? Math.min(+p.burden, S.frontOffset(rec)) : +p.burden;
       out.push({ h, m, col, vc: M.flyV(fly.K, m, h.stemming), vf: face ? M.flyV(fly.K, m, fb) : 0 });
@@ -104,8 +104,9 @@
       const nm = pt.name;
       if (r.std !== 'none') {
         if (v && v.refused) add('stop', 'ppv', `${nm}: only ${f0(v.near)} m from a charge — too close for the vibration law; it needs a near-field study.`, `${nm}: على بعد ${f0(v.near)} م فقط من شحنة، وهذا أقرب من مجال قانون الاهتزاز ويحتاج دراسة خاصة.`, { pt: nm });
-        else if (v && lim) { r.allow = S.allowCharge(v.D, lim, plaw); r.poe = S.exceed(v, lim); const pe = r.poe < 0.001 ? '<0.1' : f0(r.poe * 100, r.poe < 0.1 ? 1 : 0); const t = `${f0(v.p50, 1)} – ${f0(v.p95, 1)}`; if (v.p50 > lim) add('stop', 'ppv', `${nm}: vibration ${t} mm/s, limit ${f0(lim, 1)}. Cut the charge in 8 ms to ${f0(r.allow)} kg.`, `${nm}: الاهتزاز ${t} مم/ث والحد ${f0(lim, 1)}. خفّض الشحنة خلال 8 مللي ثانية إلى ${f0(r.allow)} كغ.`, { pt: nm }); else if (v.p95 > lim) add('warn', 'ppv', `${nm}: vibration ${t} mm/s may pass the ${f0(lim, 1)} limit (chance ${pe} %). Up to ${f0(r.allow)} kg in 8 ms keeps it inside with 95 % confidence; otherwise monitor it.`, `${nm}: الاهتزاز ${t} مم/ث وقد يتجاوز الحد ${f0(lim, 1)} (احتمال ${pe}%). حتى ${f0(r.allow)} كغ خلال 8 مللي ثانية يبقيه داخل الحد بثقة 95%، وإلا فراقبه بجهاز.`, { pt: nm }); else add('ok', 'ppv', `${nm}: vibration ${t} mm/s, inside the ${f0(lim, 1)} limit (chance of passing it ${pe} %).`, `${nm}: الاهتزاز ${t} مم/ث، داخل الحد ${f0(lim, 1)} (احتمال تجاوزه ${pe}%).`, { pt: nm }); }
-        else if (v) add('warn', 'ppv', `${nm}: vibration ${f0(v.p50, 1)} – ${f0(v.p95, 1)} mm/s, but no limit was entered for it.`, `${nm}: الاهتزاز ${f0(v.p50, 1)} – ${f0(v.p95, 1)} مم/ث، ولم يُدخل له حد.`, { pt: nm });
+        if (v && !v.refused && lim) { r.allow = S.allowCharge(v.D, lim, plaw); r.poe = S.exceed(v, lim); const pe = r.poe < 0.001 ? '<0.1' : f0(r.poe * 100, r.poe < 0.1 ? 1 : 0); const t = `${f0(v.p50, 1)} – ${f0(v.p95, 1)}`; if (v.p50 > lim) add('stop', 'ppv', `${nm}: vibration ${t} mm/s, limit ${f0(lim, 1)}. Cut the charge in 8 ms to ${f0(r.allow)} kg.`, `${nm}: الاهتزاز ${t} مم/ث والحد ${f0(lim, 1)}. خفّض الشحنة خلال 8 مللي ثانية إلى ${f0(r.allow)} كغ.`, { pt: nm }); else if (v.p95 > lim) add('warn', 'ppv', `${nm}: vibration ${t} mm/s may pass the ${f0(lim, 1)} limit (chance ${pe} %). Up to ${f0(r.allow)} kg in 8 ms keeps it inside with 95 % confidence; otherwise monitor it.`, `${nm}: الاهتزاز ${t} مم/ث وقد يتجاوز الحد ${f0(lim, 1)} (احتمال ${pe}%). حتى ${f0(r.allow)} كغ خلال 8 مللي ثانية يبقيه داخل الحد بثقة 95%، وإلا فراقبه بجهاز.`, { pt: nm }); else add('ok', 'ppv', `${nm}: vibration ${t} mm/s, inside the ${f0(lim, 1)} limit (chance of passing it ${pe} %).`, `${nm}: الاهتزاز ${t} مم/ث، داخل الحد ${f0(lim, 1)} (احتمال تجاوزه ${pe}%).`, { pt: nm }); }
+        const sg = v && !v.refused && lim && TM.BlastWave ? TM.BlastWave.forPoint(nm) : null; if (sg) { const w = r.wave = TM.BlastWave.at(rec, TM.BlastWave.unpack(sg), pt, { vp: site.wave.vp, B: plaw.B }), t = `${f0(w.p50, 1)} – ${f0(w.p95, 1)}`; add(w.p50 > lim ? 'stop' : w.p95 > lim ? 'warn' : 'ok', 'wavesum', `${nm}: full wave from the recorded hole ${t} mm/s, limit ${f0(lim, 1)}${w.factor.own ? '' : ' (general margin; compare 3 blasts here to narrow it)'}.`, `${nm}: الموجة الكاملة من الثقب المسجل ${t} مم/ث والحد ${f0(lim, 1)}${w.factor.own ? '' : ' (هامش عام؛ قارن 3 تفجيرات هنا لتضييقه)'}.`, { pt: nm }); }
+        if (v && !v.refused && !lim) add('warn', 'ppv', `${nm}: vibration ${f0(v.p50, 1)} – ${f0(v.p95, 1)} mm/s, but no limit was entered for it.`, `${nm}: الاهتزاز ${f0(v.p50, 1)} – ${f0(v.p95, 1)} مم/ث، ولم يُدخل له حد.`, { pt: nm });
       }
       if (open && v && !v.refused && (pt.type === 'house' || pt.type === 'heritage')) {
         const a = S.airAt(rec, pt, F, v, site), al = +pt.airLimit > 0 ? +pt.airLimit : M.AIR_LIMIT, up = site.air.inversion ? 20 : 0; r.air = Object.assign(a, { limit: al, up }); const t = `${f0(a.db + up)} – ${f0(a.p95 + up)}`;
@@ -127,7 +128,7 @@
     const fb = open ? S.frontBurden(rec, T) : null, B0 = open ? +rec.params.burden : 0; if (fb && fb.min < B0 * 0.75) add('warn', 'front', `By the survey, the first row is only ${f0(fb.min, 1)} m from the crest at its closest hole (design burden ${f0(B0, 1)} m). Measure it and enter it in Site inputs: a small burden throws rock much farther.`, `حسب المسح، أقرب ثقب في الصف الأول يبعد ${f0(fb.min, 1)} م فقط عن حافة المصطبة (بردن التصميم ${f0(B0, 1)} م). قِسه وأدخله في مدخلات الموقع: البردن الصغير يزيد التطاير كثيراً.`);
     if (fb && fb.median > B0 * 1.5) add('warn', 'front', `By the survey, the crest is ${f0(fb.median, 1)} m in front of the first row (design burden ${f0(B0, 1)} m): the front rock may not move, raising vibration and flyrock from the collars.`, `حسب المسح، حافة المصطبة على بعد ${f0(fb.median, 1)} م أمام الصف الأول (بردن التصميم ${f0(B0, 1)} م): قد لا يتحرك الصخر الأمامي فيزيد الاهتزاز والتطاير من فوهات الثقوب.`);
     const rl = rec.summary.relief; if (rl && rl.early) add('stop', 'relief', `${rl.early} holes fire before the rock ahead of them has moved: high vibration and flyrock risk.`, `${rl.early} ثقب ينفجر قبل أن يتحرك الصخر أمامه: خطر اهتزاز وتطاير مرتفع.`); else if (rl && rl.short) add('warn', 'relief', `${rl.short} holes have under 3 ms per metre of burden relief.`, `${rl.short} ثقب تحريره أقل من 3 مللي ثانية لكل متر بردن.`);
-    if (open) for (const q of TM.BlastDesign.problems(rec)) add(q.level, q.id, q.en, q.ar);
+    if (open) for (const q of TM.BlastDesign.problems(rec).concat(TM.BlastWall.problems(rec))) add(q.level, q.id, q.en, q.ar);
     if (site.air.inversion && open) add('warn', 'weather', 'Temperature inversion or low cloud: 20 dB were added to airblast. Postpone if you can.', 'انعكاس حراري أو سحب منخفضة: أُضيف 20 ديسيبل لضغط الهواء. أجّل التفجير إن أمكن.');
     const lvl = S.lawLevel(law), cal = lvl >= 2; if (pts.some(p => p.ppv && p.ppv.out)) add('warn', 'range', 'Some points are outside the scaled distances of the site readings: the fitted law is extrapolated there.', 'بعض النقاط خارج مدى المسافات المقيسة في قراءات الموقع: القانون المُعاير مستعمل خارج مداه هناك.');
     if (lvl === 1) add('warn', 'cal', `Vibration uses a preliminary site law (${law.n} readings). At least 20 are needed before relying on it.`, `الاهتزاز محسوب بقانون موقع مبدئي (${law.n} قراءة). يلزم 20 قراءة على الأقل قبل الاعتماد عليه.`); else if (!cal) add('warn', 'cal', 'Vibration uses general published constants, not your site. Treat the numbers as a first estimate until records from your blasts are fitted.', 'الاهتزاز محسوب بثوابت منشورة عامة وليست لموقعك. اعتبر الأرقام تقديراً أولياً حتى تُعاير بسجلات من تفجيراتك.');

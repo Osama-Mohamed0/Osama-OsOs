@@ -19,10 +19,10 @@
     site = site || TM.BlastSafety.site(); const f = site.frag, p = rec.params, notes = []; if (rec.kind !== 'bench') return { refused: L('Fragmentation is calculated for bench blasts only.', 'التكسير يُحسب لتفجيرات المصاطب فقط.') };
     const rho = +f.density || +p.density || TM.P.settings.density; let A; try { A = f.mode === 'direct' ? +f.A : F.rockFactor(Object.assign({}, f, { density: rho })); if (!(A > 0)) throw new Error(L('Enter the rock factor A.', 'أدخل معامل الصخر A.')); } catch (e) { return { refused: e.message }; }
     const V = p.burden * p.spacing * p.benchH, xmax = +f.block > 0 ? +f.block : Math.max(p.burden, p.spacing), memo = new Map(); let tot = 0, dead = 0;
-    for (const h of rec.holes) {
-      if (!(h.charge > 0)) { dead++; continue; } const k = [h.charge.toFixed(2), h.explosive, h.diameter, h.stemming].join('|'); let g = memo.get(k);
+    for (const h of B.production(rec).holes) {
+      if (!(h.charge > 0)) { dead++; continue; } const k = [h.charge.toFixed(2), h.explosive, h.decks ? h.decks.map(d => (d.explosive || '') + d.kg.toFixed(1)).join() : '', h.diameter, h.stemming].join('|'); let g = memo.get(k);
       if (!g) {
-        const rws = +f.rws > 0 ? +f.rws : M.RWS[h.explosive]; if (!rws) return { refused: L(`Enter the relative weight strength (RWS, ANFO = 100) of ${h.explosive} from its data sheet.`, `أدخل القوة الوزنية النسبية (RWS، ‏ANFO = 100) لـ ${h.explosive} من نشرة المنتج.`) };
+        const rws = B.holeRws(h, M.RWS, +f.rws); if (!rws) return { refused: L(`Enter the relative weight strength (RWS, ANFO = 100) of ${TM.Blast.noRws(h, M.RWS)} from its data sheet.`, `أدخل القوة الوزنية النسبية (RWS، ‏ANFO = 100) لـ ${TM.Blast.noRws(h, M.RWS)} من نشرة المنتج.`) };
         const x = F.x50(A, V, h.charge, rws), Lc = Math.min(p.benchH, (h.decks ? h.decks.reduce((a, d) => a + d.bot - d.top, 0) : h.length - (h.stemming || 0)) - (+p.subdrill || 0)), n = F.uniformity({ B: +p.burden, S: +p.spacing, d: h.diameter, H: +p.benchH, L: Lc, dev: +f.dev, staggered: p.pattern === 'staggered' });
         if (!(n > 0.3)) return { refused: L('The hole diameter and charge length are too small for this burden: the size curve is not defined for this pattern.', 'القطر وطول الشحنة صغيران جداً لهذا البردن: منحنى المقاسات غير معرّف لهذا النمط.') }; if (x >= 0.8 * xmax) return { refused: L(`The predicted mean size (${x.toFixed(2)} m) is close to the largest possible block (${xmax.toFixed(2)} m): the pattern is under-charged and the equation does not apply.`, `المقاس المتوسط المتوقع (${x.toFixed(2)} م) قريب من أكبر كتلة ممكنة (${xmax.toFixed(2)} م): الشحن ضعيف والمعادلة لا تنطبق.`) };
         g = { x, n, c: 0 }; memo.set(k, g);

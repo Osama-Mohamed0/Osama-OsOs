@@ -131,6 +131,11 @@ The browser edition needs no installation or server. On Windows, double-click `i
 | Solids | Geology & Solids | Triangulate between section strings, voxel Booleans (∩, ∪, −), solid report with block-model tonnes and grade. |
 | Drill & blast | Drill & Blast | Square/staggered patterns in a polygon, hole dip and azimuth, sub-drill, stemming, powder factor, delays, free-face side. Charge in any 8 ms window (with optional detonator scatter), burden relief, per-hole loading edits, CSV import/export. |
 | Blast design aids | Drill & Blast | Dimensions from published rules, ratio checks, decked charges, diagonal and V sequences, timing search inside a burden-relief range, firing contours and first movement, own explosives, powder factor per hole, cost per tonne. |
+| Charge rules | Drill & Blast → Charge rule | Any products, inert and air in one hole, by metre, kg or fill; touching charges fire together, separated ones in sequence. |
+| Tie-up & layout | Drill & Blast → Tie-up & layout | Tie holes by hand in the 3D view, one by one or a whole line; starting points; add, move and delete holes; holes with no firing path stop the blast. |
+| Wall control | Drill & Blast → Wall control | Presplit or trim row along a wall line, stand-off and buffer row, checks against published rules, wall pressure and split distance when the product's VOD is known. |
+| Full waveform | Drill & Blast → Full waveform | Wave at a building from a recorded single hole, always with an upper bound; analysis of measured records against frequency-dependent limits. |
+| Field tablet | Drill & Blast → Field tablet | One offline HTML file for the crew (Arabic / English, tablet or phone); results return as plan against actual and become the as-loaded blast. |
 | Blast safety | Drill & Blast → Safety check | Vibration, airblast and flyrock at every protected point with a 95 % range, clearance zones over the terrain, stop / review / go card with sources, PDF. |
 | Blast simulation | Drill & Blast | Fragment-size curve with measured accuracy, hole-by-hole 3D playback with a volume-conserving muckpile, comparison of up to seven designs. |
 | Blast video | Drill & Blast → Blast video | Arabic / English video from the simulation result (Blender 4.2+): firing order, clearance zones, slow motion with a clock, real speed, muckpile, decision, and a last card with the calibration state of every model. |
@@ -169,6 +174,11 @@ js/87a-blast-video.js  blast video: result file, titles and cards, Blender packa
 js/87b-blast-video-py.js  generated from blender/build_blast.py by tools/embed-blender.js
 blender/build_blast.py  draws the result file as a video; --verify checks it against the file
 js/57f-blast-design.js  pattern rules, design checks, own explosives, ground per hole, timing search, isochrones, cost
+js/57g-blast-wall.js  presplit, trim and buffer holes
+js/57h-blast-wave.js  waveform reading, superposition, spectrum, frequency limits
+js/57i-blast-ties.js  hand-tied timing network, single-hole layout edits
+js/57j-blast-field.js  offline field sheet, results check, as-loaded blast
+js/93-blast-tools-ui.js  dialogs of the five tools above
 js/57e-blast-calib.js  blast log, site-law fitting, credibility levels, test on 204 real records
 js/92-blast-log-ui.js  blast log and calibration dialogs
 js/91-blast-ui.js     blast dialogs, 3D playback, design comparison
@@ -200,5 +210,6 @@ tools/make-samples.js regenerates samples/ from the demo generator
 ### Data credits
 
 - Vibration test records (`js/57e-blast-calib.js`): Tabosa, de Figueiredo, Torres & Martins, [Waveform-Simulation-PPV](https://github.com/LouisTabosa/Waveform-Simulation-PPV), CC BY 4.0. Distances, charges and the largest velocity component were taken from the field data and rounded.
+- Waveform test (`V.TEST` in `js/57h-blast-wave.js`): 28 multi-hole records of the same Tabosa et al. dataset against the single-hole record of each station. The hole delay is not published, so every delay from 9 to 65 ms was tried and the worst bound is used. The recordings are not redistributed here.
 - Fragmentation test blasts (`js/57c-blast-frag.js`): Hudaverdi, Kulatilake & Kuzu (2010), doi:10.1002/nag.957.
 - Regression example (`tests/osmre_bivdep_example.csv`): OSMRE, BIVDEP 2.0 documentation (2019).

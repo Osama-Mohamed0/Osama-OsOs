@@ -18,6 +18,7 @@
 
   // o: {eta, maxBlocks, frames (store the motion for playback), surface (also store the ground + muck surface per frame, for the video)}
   S.run = function (rec, site, o = {}) {
+    rec = TM.Blast.production(rec); // wall holes come after the production holes, so indices stay valid for the full list
     if (rec.kind !== 'bench') return { refused: L('Rock movement is simulated for bench blasts only.', 'حركة الصخر تُحاكى لتفجيرات المصاطب فقط.') };
     site = site || TM.BlastSafety.site(); const p = rec.params, mv = site.move, eta = o.eta || +mv.eta, swell = +mv.swell, F = TM.BlastSafety.frame(rec), T = TM.BlastSafety.terrain(rec), hs = rec.holes, N = hs.length;
     if (!(eta > 0 && eta <= 100) || !(swell >= 1 && swell < 2) || !(+mv.repose > 10 && +mv.repose < 60)) return { refused: L('Check the movement inputs: energy share 0–100 %, swell 1–2, repose 10–60°.', 'راجع مدخلات الحركة: نسبة الطاقة 0–100%، الانتفاش 1–2، زاوية الاستقرار 10–60°.') };
@@ -26,7 +27,7 @@
     const slope = Math.tan(+mv.repose * Math.PI / 180), vbMax = 0.5 * slope * Math.min(Sp / 2, Bd) * (Sp / 2) * Bd / swell; // coarser than this, one block would exceed the stable step and the pile would creep
     let per = Math.max(8, Math.min(120, Math.floor((o.maxBlocks || 12000) / N))), nb, ns, nh; for (; ; per = Math.ceil(per * 1.1)) { const side = Math.cbrt(V / per); nb = Math.max(1, Math.round(Bd / side)); ns = Math.max(1, Math.round(Sp / side)); nh = Math.max(1, Math.round(H / side)); if (V / (nb * ns * nh) <= vbMax) break; }
     const K = nb * ns * nh, vb = V / K, n = N * K;
-    const rwsOf = h => +site.frag.rws > 0 ? +site.frag.rws : M.RWS[h.explosive]; for (const h of hs) if (h.charge > 0 && !rwsOf(h)) return { refused: L(`Enter the relative weight strength (RWS, ANFO = 100) of ${h.explosive} from its data sheet.`, `أدخل القوة الوزنية النسبية (RWS، ‏ANFO = 100) لـ ${h.explosive} من نشرة المنتج.`) };
+    const rwsOf = h => TM.Blast.holeRws(h, M.RWS, +site.frag.rws); for (const h of hs) if (h.charge > 0 && !rwsOf(h)) return { refused: L(`Enter the relative weight strength (RWS, ANFO = 100) of ${TM.Blast.noRws(h, M.RWS)} from its data sheet.`, `أدخل القوة الوزنية النسبية (RWS، ‏ANFO = 100) لـ ${TM.Blast.noRws(h, M.RWS)} من نشرة المنتج.`) };
     // local grid: u along the rows, w toward the free face
     const U = h => (h.x - F.c[0]) * F.u[0] + (h.y - F.c[1]) * F.u[1], W = h => (h.x - F.c[0]) * F.n[0] + (h.y - F.c[1]) * F.n[1], hu = hs.map(U), shift = TM.BlastSafety.prismShift(rec), hw = hs.map(h => W(h) + shift); let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity; for (let i = 0; i < N; i++) { u0 = Math.min(u0, hu[i]); u1 = Math.max(u1, hu[i]); w0 = Math.min(w0, hw[i]); w1 = Math.max(w1, hw[i]); }
     const vh = hs.map(h => h.charge > 0 ? S.speed(h.charge, V, rho, rwsOf(h), eta) : 0), vmax = Math.max(...vh) * (1 + M.MOVE.jitter), throwMax = Math.min(250, vmax * vmax / M.G + vmax * Math.sqrt(2 * H / M.G) + H * swell * 3);
